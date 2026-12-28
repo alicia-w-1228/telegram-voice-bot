@@ -1,0 +1,62 @@
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "60", "1", "--loglevel", "warning", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PORT:-3000}:3000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "3000"
+      REDIS_URL: "redis://redis:6379/0"
+    volumes:
+      - web_state:/var/lib/web-voice-bot
+    depends_on:
+      redis:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+
+  telegram-bot:
+    profiles: ["telegram"]
+    build:
+      context: ./telegram-voice-bot
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - path: ./telegram-voice-bot/.env
+        required: true
+    environment:
+      REDIS_URL: "redis://redis:6379/0"
+      METRICS_HOST: "0.0.0.0"
+      METRICS_PORT: "9090"
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - bot_state:/var/lib/telegram-voice-bot
+    depends_on:
+      redis:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  redis_data:
+  web_state:
+  bot_state:
