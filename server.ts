@@ -1542,12 +1542,6 @@ async function createServer() {
   });
   const startedAtMs = Date.now();
 
-  // Backend-enforced Security Gate inspection endpoint (protected by requireNetworkAuth)
-  app.get('/api/security/gate', requireNetworkAuth, (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    res.json(getSecurityGateReport());
-  });
-
   // Observability probes & Prometheus metrics (never leak secrets or PII)
   app.get('/health', (_req, res) => {
     res.status(200).json({
@@ -1623,6 +1617,7 @@ async function createServer() {
   app.use(
     [
       '/metrics',
+      '/api/security',
       '/api/observability',
       '/api/compliance',
       '/api/download',
@@ -1630,6 +1625,18 @@ async function createServer() {
     ],
     requireNetworkAuth
   );
+
+  // Backend-enforced Security Gate inspection endpoint (protected by requireNetworkAuth + rate limit)
+  app.get('/api/security/gate', (req, res) => {
+    const rate = checkRateLimit(getClientIp(req));
+    if (!rate.allowed) {
+      res.setHeader('Retry-After', String(rate.retryAfterSec));
+      res.status(429).json({ error: `請求過於頻繁，請於 ${rate.retryAfterSec} 秒後再試。` });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(getSecurityGateReport());
+  });
 
   app.get('/metrics', (_req, res) => {
     res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
