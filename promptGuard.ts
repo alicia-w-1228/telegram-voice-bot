@@ -31,7 +31,6 @@ export interface InjectionCheckResult {
 
 export function sanitizeUserInput(raw: string, maxChars = MAX_USER_MESSAGE_CHARS): string {
   const cleaned = String(raw ?? '')
-    .normalize('NFKC')
     .replace(INVISIBLE_SMUGGLING_RE, '')
     .replace(CONTROL_CHARS_RE, '')
     .trim();
@@ -39,13 +38,14 @@ export function sanitizeUserInput(raw: string, maxChars = MAX_USER_MESSAGE_CHARS
   return cleaned.slice(0, maxChars);
 }
 
-/** Match already-sanitized text against the shared rules. */
+/** Match already-sanitized text against the shared rules (using NFKC so fullwidth ASCII cannot bypass). */
 function matchInjection(cleaned: string): InjectionCheckResult {
   if (!cleaned) {
     return { blocked: false };
   }
+  const normalized = cleaned.normalize('NFKC');
   for (const rule of INJECTION_RULES) {
-    if (rule.pattern.test(cleaned)) {
+    if (rule.pattern.test(cleaned) || (normalized !== cleaned && rule.pattern.test(normalized))) {
       return {
         blocked: true,
         category: rule.category,

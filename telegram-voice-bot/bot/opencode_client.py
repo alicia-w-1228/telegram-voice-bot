@@ -78,17 +78,23 @@ def _as_text(value: object) -> str:
 
 
 def sanitize_user_text(text: str, max_len: int = MAX_TEXT_LEN) -> str:
-    """Normalize NFKC, strip invisible/control smuggling characters, and enforce length cap."""
-    normalized = unicodedata.normalize("NFKC", _as_text(text))
-    cleaned = _INVISIBLE_CHARS_RE.sub("", normalized)
+    """Strip invisible/control smuggling characters and enforce length cap."""
+    cleaned = _INVISIBLE_CHARS_RE.sub("", _as_text(text))
     cleaned = _CONTROL_CHARS_RE.sub("", cleaned).strip()
     return cleaned[:max_len]
 
 
 def _injection_category(cleaned: str) -> str | None:
-    """Category of the first matching rule for already-sanitized text, else None."""
+    """Category of the first matching rule for already-sanitized text, else None.
+
+    Also inspects the Unicode NFKC form so fullwidth ASCII homoglyphs cannot bypass
+    English rules while benign CJK punctuation stays intact in the stored text.
+    """
+    normalized = unicodedata.normalize("NFKC", cleaned)
     for category, pattern in _INJECTION_RULES:
-        if pattern.search(cleaned):
+        if pattern.search(cleaned) or (
+            normalized != cleaned and pattern.search(normalized)
+        ):
             return category
     return None
 

@@ -131,6 +131,7 @@ function inspectGeminiKeyConfig(): { state: ApiKeyState; hint: string } {
   };
 }
 
+const EPHEMERAL_HMAC_KEY = crypto.randomBytes(32);
 const geminiClientCache = new Map<string, GoogleGenAI>();
 
 function getGeminiClient(apiVersion?: string): GoogleGenAI {
@@ -139,7 +140,8 @@ function getGeminiClient(apiVersion?: string): GoogleGenAI {
     throw new Error(check.hint);
   }
   const apiKey = (process.env.GEMINI_API_KEY ?? '').trim();
-  const cacheKey = `${apiVersion ?? 'default'}:${crypto.createHash('sha256').update(apiKey).digest('hex').slice(0, 16)}`;
+  const keyTag = crypto.createHmac('sha256', EPHEMERAL_HMAC_KEY).update(apiKey, 'utf-8').digest('hex').slice(0, 16);
+  const cacheKey = `${apiVersion ?? 'default'}:${keyTag}`;
   const cached = geminiClientCache.get(cacheKey);
   if (cached) return cached;
 
@@ -1308,9 +1310,9 @@ function getClientIp(req: express.Request): string {
 }
 
 function timingSafeEqualStr(a: string, b: string): boolean {
-  const digestA = crypto.createHash('sha256').update(a, 'utf-8').digest();
-  const digestB = crypto.createHash('sha256').update(b, 'utf-8').digest();
-  return crypto.timingSafeEqual(digestA, digestB);
+  const macA = crypto.createHmac('sha256', EPHEMERAL_HMAC_KEY).update(a, 'utf-8').digest();
+  const macB = crypto.createHmac('sha256', EPHEMERAL_HMAC_KEY).update(b, 'utf-8').digest();
+  return crypto.timingSafeEqual(macA, macB);
 }
 
 function isLoopbackAddress(remoteAddress: string | undefined): boolean {
