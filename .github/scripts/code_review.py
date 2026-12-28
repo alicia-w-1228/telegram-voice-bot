@@ -1,7 +1,8 @@
 """AI Code Review script for GitHub Actions.
-Reads a PR diff, redacts secrets and neutralizes prompt-injection payloads,
-sends it to Gemini API (primary) or GitHub Models via GITHUB_TOKEN (zero-key fallback),
-and outputs structured security-first review feedback."""
+Reads a PR diff, runs deterministic security checks (private-key fail-closed blocker,
+secret redaction, prompt-injection neutralization), and sends the sanitized diff to
+Gemini API (GEMINI_API_KEY / GOOGLE_API_KEY) or any OpenAI-compatible endpoint
+(AI_REVIEW_API_KEY + AI_REVIEW_API_BASE) for security-first review feedback."""
 
 import os
 import re
@@ -264,19 +265,16 @@ def call_gemini_api(api_key: str, diff: str, filename: str | None = None) -> str
     return text if text else "⚠️ Empty response from Gemini."
 
 
-def call_github_models_api(
-    github_token: str, diff: str, filename: str | None = None
+def call_openai_compatible_api(
+    api_base: str,
+    api_key: str,
+    model: str,
+    diff: str,
+    filename: str | None = None,
 ) -> str:
-    """Zero-external-key review backend powered by GitHub Models using GITHUB_TOKEN."""
-    model = (os.environ.get("GITHUB_MODELS_MODEL") or "openai/gpt-4.1-mini").strip()
-    # Keep diff compact for GitHub Models free-tier input token ceilings.
-    max_chars = 18000
-    bounded_diff = (
-        diff[:max_chars] + "\n... (truncated for GitHub Models token limit)"
-        if len(diff) > max_chars
-        else diff
-    )
-    prompt = _build_user_prompt(bounded_diff, filename)
+    """Call any OpenAI-compatible chat/completions endpoint (OpenAI, Groq, OpenRouter, DeepSeek, etc.)."""
+    endpoint = f"{api_base.rstrip('/')}/chat/completions"
+    prompt = _build_user_prompt(diff, filename)
 
     payload = {
         "model": model,
@@ -285,16 +283,14 @@ def call_github_models_api(
             {"role": "user", "content": prompt},
         ],
         "temperature": 0.2,
-        "max_tokens": 2048,
+        "max_tokens": 4096,
     }
 
     response = httpx.post(
-        "https://models.github.ai/inference/chat/completions",
+        endpoint,
         headers={
-            "Accept": "application/vnd.github+json",
-            "Authorization": f"Bearer {github_token}",
+            "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
-            "X-GitHub-Api-Version": "2022-11-28",
         },
         json=payload,
         timeout=120,
@@ -304,46 +300,67 @@ def call_github_models_api(
 
     choices = data.get("choices", [])
     if not choices:
-        return "⚠️ GitHub Models API returned no choices."
+        return "⚠️ OpenAI-compatible API returned no choices."
 
     text = choices[0].get("message", {}).get("content", "")
-    return text if text else "⚠️ Empty response from GitHub Models."
+    return text if text else "⚠️ Empty response from OpenAI-compatible API."
 
 
-def _run_review_with_fallback(
-    gemini_key: str,
-    github_token: str,
-    diff: str,
-    filename: str | None,
-) -> tuple[str, str]:
-    """Use Gemini when configured, transparently falling back to GitHub Models."""
-    if gemini_key:
-        try:
-            return call_gemini_api(gemini_key, diff, filename), "Gemini"
-        except (httpx.HTTPStatusError, httpx.RequestError) as exc:
-            status = getattr(getattr(exc, "response", None), "status_code", "network")
-            print(
-                f"::warning::Gemini review failed ({status}); falling back to GitHub Models.",
-                file=sys.stderr,
-            )
-            if not github_token:
-                raise
-    return call_github_models_api(github_token, diff, filename), "GitHub Models"
-
-
-def main():
+def _run_review_provider(diff: str, filename: str | None) -> tuple[str, str] | None:
+    """Try configured LLM providers in order: Gemini -> custom OpenAI-compatible endpoint."""
     gemini_key = (
         os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or ""
     ).strip()
-    github_token = (os.environ.get("GITHUB_TOKEN") or "").strip()
+    custom_key = (os.environ.get("AI_REVIEW_API_KEY") or "").strip()
+    custom_base = (os.environ.get("AI_REVIEW_API_BASE") or "").strip()
+    custom_model = (os.environ.get("AI_REVIEW_MODEL") or "gpt-4.1-mini").strip()
 
-    if not gemini_key and not github_token:
-        print(
-            "⚠️ Neither GEMINI_API_KEY/GOOGLE_API_KEY nor GITHUB_TOKEN is available. "
-            "Skipping AI review."
-        )
-        return
+    if gemini_key:
+        try:
+            return call_gemini_api(gemini_key, diff, filename), "Gemini"
+        except httpx.HTTPStatusError as exc:
+            code = exc.response.status_code
+            if not (custom_key and custom_base):
+                if code in (401, 403, 429):
+                    print(
+                        f"::warning::Gemini AI review skipped (HTTP {code}). "
+                        "Update GEMINI_API_KEY (or GOOGLE_API_KEY) in Repository Secrets to enable live AI review.",
+                        file=sys.stderr,
+                    )
+                    return None
+                raise
+            print(
+                f"::warning::Gemini review failed (HTTP {code}); falling back to AI_REVIEW_API_BASE.",
+                file=sys.stderr,
+            )
 
+    if custom_key and custom_base:
+        try:
+            return (
+                call_openai_compatible_api(
+                    custom_base, custom_key, custom_model, diff, filename
+                ),
+                "OpenAI-compatible",
+            )
+        except httpx.HTTPStatusError as exc:
+            code = exc.response.status_code
+            if code in (401, 403, 429):
+                print(
+                    f"::warning::OpenAI-compatible AI review skipped (HTTP {code}). "
+                    "Check AI_REVIEW_API_KEY / AI_REVIEW_API_BASE in Repository Secrets.",
+                    file=sys.stderr,
+                )
+                return None
+            raise
+
+    print(
+        "::warning::No AI review API key configured (set GEMINI_API_KEY or AI_REVIEW_API_KEY + AI_REVIEW_API_BASE in Secrets). Skipping LLM review.",
+        file=sys.stderr,
+    )
+    return None
+
+
+def main():
     if len(sys.argv) < 2:
         print("Usage: code_review.py <diff_file> [filename_pattern]", file=sys.stderr)
         sys.exit(1)
@@ -360,7 +377,7 @@ def main():
         print("✅ No diff to review.")
         return
 
-    # 1. Fail closed when high-risk private key blocks are present
+    # 1. Fail closed when high-risk private key blocks are present (runs even without any API key)
     if re.search(r"(?is)-----BEGIN\s+[A-Z\s]+PRIVATE\s+KEY-----", diff):
         print(
             "::error::High-risk private key detected in PR diff. "
@@ -385,9 +402,10 @@ def main():
     diff = sanitize_diff_input(diff)
 
     try:
-        raw_review, provider = _run_review_with_fallback(
-            gemini_key, github_token, diff, filename
-        )
+        result = _run_review_provider(diff, filename)
+        if result is None:
+            return
+        raw_review, provider = result
         if not raw_review or not raw_review.strip():
             print(f"❌ Empty review output from {provider}.", file=sys.stderr)
             sys.exit(1)
@@ -410,13 +428,7 @@ def main():
 
         print(f"<!-- ai-security-review:{provider} -->\n{filtered_review}")
     except httpx.HTTPStatusError as e:
-        code = e.response.status_code
-        if code in (429, 413):
-            print(
-                f"⚠️ AI review provider limit reached (HTTP {code}). Skipping AI review this time."
-            )
-            return
-        print(f"❌ AI review API error: HTTP {code}", file=sys.stderr)
+        print(f"❌ AI review API error: HTTP {e.response.status_code}", file=sys.stderr)
         sys.exit(1)
     except httpx.RequestError as e:
         print(f"❌ Network error during AI review: {type(e).__name__}", file=sys.stderr)
