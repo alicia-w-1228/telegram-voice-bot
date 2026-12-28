@@ -1,61 +1,104 @@
-# 語音小幫手 使用手冊（繁體中文）
+<div align="center">
 
-> [English README](README.md) | **繁體中文使用手冊** | [Telegram 版技術文件](telegram-voice-bot/README.md) | [開發者說明](docs/開發者說明.md)
+<img src="docs/assets/hero-banner.jpg" alt="Telegram Voice Bot — 低資源自適應 AI 語音助手" width="100%" />
 
-這是一個**可以用說話或打字跟 AI 聊天**的開源語音助手，同時提供 **Web 網頁版** 與 **Telegram 機器人版**。所有設定與金鑰都留在你自己的機器上，最低只需要 **1C/1G** 就能穩定運作，也能隨主機資源自動擴充至多機器人高併發架構。
+# Telegram & Web AI 語音助手
 
-> 這份手冊寫給**沒有技術背景**的人，照著步驟做就能完成。
-> 若你是開發者，可以直接使用 `docker compose up -d` 或閱讀 [English README](README.md) 與 [開發者說明](docs/開發者說明.md)。
+**生產級安全加固、資源自適應的 Telegram 與瀏覽器 AI 語音助手 — 在 1 vCPU / 1 GB RAM 小型 VPS 上穩定運行，並可自動擴展至 16 個機器人的高併發艦隊。**
 
----
+[English README](README.md) · **繁體中文完整說明** · [Telegram Bot 技術文件](telegram-voice-bot/README.md) · [部署前安全檢查清單](docs/SECURITY_CHECKLIST.md) · [安全設計與取捨](docs/安全設計與取捨.md)
 
-## 目錄
+[![CI](https://github.com/alicia-w-1228/telegram-voice-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/alicia-w-1228/telegram-voice-bot/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/alicia-w-1228/telegram-voice-bot?style=flat&color=10b981)](https://github.com/alicia-w-1228/telegram-voice-bot/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](telegram-voice-bot/README.md)
+[![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white)](package.json)
+[![Docker Ready](https://img.shields.io/badge/Docker-Compose%20Ready-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
 
-1. [這是什麼？能做什麼？](#1-這是什麼能做什麼)
-2. [最快啟動方式：Docker 一行指令](#2-最快啟動方式docker-一行指令)
-3. [本機免 Docker 安裝：準備三樣東西](#3-本機免-docker-安裝準備三樣東西)
-4. [第一次安裝與啟動](#4-第一次安裝與啟動)
-5. [怎麼使用](#5-怎麼使用)
-6. [遇到問題怎麼辦](#6-遇到問題怎麼辦)
-7. [安全小提醒與已知限制](#7-安全小提醒與已知限制)
+</div>
 
 ---
 
-## 1. 這是什麼？能做什麼？
+## 為什麼選擇這個專案？
 
-- **按住麥克風說話**或**直接打字**，AI 會以文字與自然語音回覆你。
-- 具備**多輪對話記憶**（輸入 `/reset` 可清除記憶重新開始）。
-- 支援**多個機器人同時管理**，各自獨立記憶與語音聲線。
-- 內建多層安全防護：Prompt Injection 攔截、輸出金鑰自動遮蔽、AES-256-GCM BotGuard 防惡意機器人與速率限制。
-- 內建系統資源監控（Prometheus `/metrics`）、錄音串流診斷與 CycloneDX SBOM 供應鏈稽核面板。
+多數開源 Telegram 語音機器人是脆弱的單檔腳本：在 1 GB RAM 環境下容易 OOM 當機、把整份錄音檔直接讀進記憶體、錯誤堆疊可能洩漏 API 金鑰，或在多人併發時直接癱瘓。
 
-| 分頁 | 用途 | 一般使用者需要嗎 |
-| --- | --- | --- |
-| **Web Bot** | 文字與語音聊天、多輪記憶、`/reset` 與 `/status`、多機器人切換、錄音串流診斷 | **需要** |
-| **即時通話 Live** | Gemini Live API（`gemini-live-1`，支援免費額度）WebSocket 雙向低延遲通話、即時打斷（Barge-in）與雙語字幕 | **推薦試用** |
-| **系統資源** | 即時排隊深度、回應延遲、Prometheus 指標與告警設定 | 選用（管理／開發） |
-| **Compliance** | ISO/IEC 27036 供應商風險盤點、CycloneDX 1.5 SBOM 匯出 | 選用（合規／稽核） |
-| **壓測報告** | 檢視壓力測試圖表與 PDF 報表匯出 | 選用（效能評估） |
-| **Email / ZIP** | 打包下載專案 ZIP 或透過 Google 帳號寄送報告 | 選用 |
-| **GitHub Explorer** | 貼上 GitHub 網址快速檢視原始碼樹與檔案 | 選用 |
+**Telegram & Web AI 語音助手**從底層依照 **系統級穩定度、縱深防禦安全、以及零 OOM 紀律** 打造：
+
+| 能力項目 | 一般玩具型語音機器人 | 本專案 |
+|---|---|---|
+| **1 vCPU / 1 GB RAM VPS** | FFmpeg 或音訊尖峰直接 OOM 崩潰 | 自動偵測 Linux `cgroup` v1/v2 與 `/proc/meminfo` → 鎖定 `-threads 1`、有界佇列與磁碟串流音訊 |
+| **彈性擴展** | 多機器人需要手動重寫 | 依有效記憶體從 **1C/1G 單機**自動擴展至 **16 機器人艦隊**（WFQ 加權公平佇列 + Redis Lua 信號量） |
+| **語音回覆延遲** | 等完整 LLM 回覆後才逐句合成 | **SSE 串流輸出** → 增量 $O(n)$ 斷句 → **並行 TTS 合成** → 無損 `-c copy` FFmpeg 串接（失敗自動回退轉碼） |
+| **即時雙向語音通話** | 僅支援按住錄音再送出 | 內建 **Gemini Live API（`gemini-live-1`，支援免費額度）** 全雙工 WebSocket — 16 kHz AudioWorklet PCM ↑ / 24 kHz PCM ↓，支援**隨時打斷（Barge-in）**與即時雙語字幕 |
+| **瀏覽器控制台** | 無（僅限 Telegram） | 內建 **Web Voice 控制台**與 **即時通話 Live** 分頁，含零拷貝二進位音訊串流、即時錄音診斷與 Prometheus 儀表板 |
+| **AI 與 API 安全** | 原文直接送進模型 | Python / TS 共用 **Prompt Injection 防護**（NFKC 正規化 + 不可信標籤隔離 + 輸出金鑰遮罩）+ **AES-256-GCM BotGuard** PoW + 單次 WebSocket 通行證 |
+| **可觀測性** | 只靠 `print()` 除錯 | 原生 **Prometheus `/metrics`**、**W3C TraceContext**、遞迴脫敏結構化 JSON 日誌、`/health` 與 `/ready` |
+| **供應鏈安全** | 未鎖定版本與雜湊 | SHA 釘選 GitHub Actions、`pip --require-hashes`、`npm ci --ignore-scripts`、gitleaks、惡意套件掃描與 **CycloneDX SBOM** |
 
 ---
 
-## 2. 最快啟動方式：Docker 一行指令
+## 系統架構
 
-如果你的電腦或伺服器已安裝 [Docker Desktop](https://www.docker.com/products/docker-desktop/)，不需要手動安裝 Node.js、Python 或 ffmpeg：
+```mermaid
+flowchart LR
+  subgraph Clients["使用者端"]
+    TG["Telegram App\n（語音與文字）"]
+    WEB["Web 語音控制台\n（React 19 + 零拷貝音訊）"]
+    LIVE["即時通話 Live 分頁\n（AudioWorklet 16kHz ↑ / 24kHz ↓）"]
+  end
+
+  subgraph Edge["邊緣與防護層"]
+    BG["BotGuard\n（AES-256-GCM + PoW）"]
+    PG["Prompt Guard\n（跨語言共用 NFKC 規則）"]
+    WS["零相依 RFC 6455 代理\n（單次通行證 + 同源驗證）"]
+  end
+
+  subgraph Core["自適應語音管線"]
+    WFQ["有界優先權 / WFQ\nWorkerPool"]
+    STT["Whisper / Gemini STT\n（磁碟串流轉錄）"]
+    LLM["OpenAI 相容 /\nGemini LLM（SSE 串流）"]
+    TTS["並行 TTS\n（Edge / OpenAI / Piper / Gemini）"]
+    FF["單執行緒 FFmpeg\n（-c copy / MP3 回退）"]
+  end
+
+  subgraph Realtime["即時雙向語音"]
+    GL["Gemini Live API\n（gemini-live-1 雙向 WS）"]
+  end
+
+  subgraph Infra["狀態與可觀測性"]
+    RD["Redis（選用）\nLua 每日額度與信號量\n（Fail-Open）"]
+    OBS["Prometheus /metrics\nW3C Traces 與 JSON 日誌"]
+  end
+
+  TG --> PG
+  WEB --> BG --> PG
+  LIVE --> BG --> WS --> GL
+  PG --> WFQ --> STT --> LLM --> TTS --> FF
+  WFQ -.-> RD
+  Core -.-> OBS
+  WS -.-> OBS
+```
+
+---
+
+## 60 秒快速啟動
+
+### 方式 1：Docker Compose（推薦 — 免本機環境安裝）
+
+一行指令啟動 **Web 語音控制台 + Redis**：
 
 ```bash
 git clone https://github.com/alicia-w-1228/telegram-voice-bot.git
 cd telegram-voice-bot
 cp .env.example .env
-# 在 .env 中填入 GEMINI_API_KEY（與 ALLOWED_USER_IDS）
+# 編輯 .env：填入 GEMINI_API_KEY、ALLOWED_USER_IDS 與 WEB_API_TOKEN（例如 openssl rand -hex 32）
 docker compose up -d
 ```
 
-啟動後打開瀏覽器前往 **`http://localhost:3000`** 即可開始使用。
+啟動後用瀏覽器開啟 **`http://localhost:3000`**。
 
-若要同時啟動 Telegram Bot：
+如果要同時啟動 **Telegram 機器人**：
 
 ```bash
 cp telegram-voice-bot/.env.example telegram-voice-bot/.env
@@ -63,66 +106,132 @@ cp telegram-voice-bot/.env.example telegram-voice-bot/.env
 docker compose --profile telegram up -d
 ```
 
+### 方式 2：本機一鍵啟動（Web 控制台 + Python 語音引擎）
+
+**事前準備**：[Node.js 22+](https://nodejs.org/)、[Python 3.11+](https://www.python.org/downloads/)（Windows 請勾選 **Add python.exe to PATH**）、以及 `ffmpeg`（Windows：`winget install Gyan.FFmpeg`；Ubuntu/Debian：`sudo apt update && sudo apt install -y ffmpeg python3-venv`）。
+
+- **Linux / macOS**：
+  ```bash
+  chmod +x ./start-linux.sh && ./start-linux.sh
+  ```
+- **Windows 11（PowerShell）**：
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\start-win11.ps1
+  ```
+
+首次執行會引導以**隱藏輸入**填入 [Google AI Studio](https://aistudio.google.com/apikey) 申請的 `GEMINI_API_KEY`（免費額度即可開始測試）。隨時可執行 `npm run doctor` 檢查 Node、Python 虛擬環境、FFmpeg 與 `.env` 設定是否就緒。
+
+### 方式 3：只跑輕量 Telegram Bot（1C/1G VPS）
+
+```bash
+cd telegram-voice-bot
+python3 -m venv .venv && source .venv/bin/activate
+pip install --require-hashes -r requirements.lock
+cp .env.example .env && chmod 600 .env
+./start.sh --check   # 啟動前環境與設定健檢
+./start.sh           # 啟動機器人
+```
+
+1C/1G 與標準主機用的 `systemd` 服務範本位於 [`telegram-voice-bot/deploy/`](telegram-voice-bot/deploy/)。
+
 ---
 
-## 3. 本機免 Docker 安裝：準備三樣東西
+## 核心功能與網頁分頁一覽
 
-| 工具 | 用途 | 下載／安裝方式 |
+### 三模式語音與多輪對話
+- **Telegram 機器人**：支援語音訊息（`.ogg`/Opus 磁碟串流，Tier-1 上限 5 MB、Tier-2 上限 10 MB）與文字對話，具 SSE 串流編輯回覆、UTF-16 安全自動分段（4,096 code units）、每聊天室滾動記憶、`/reset` 與 `/verify`。
+- **Web 語音控制台（`Web Bot`）**：瀏覽器麥克風錄音與即時音量表、零拷貝二進位串流上傳（`/api/bot/voice-stream`）、多機器人切換、錄音串流診斷，以及 Edge-TTS 與 Gemini TTS 自動備援。
+- **即時雙向語音通話（`即時通話 Live`）**：透過全雙工 WebSocket 串接 **Gemini Live API**（預設 `gemini-live-1`，可用 `GEMINI_LIVE_MODEL` 自訂），採用瀏覽器 `AudioWorklet` 16 kHz PCM 串流收音與無縫 24 kHz PCM 播放，支援**隨時開口打斷（Barge-in）**、5 種預設聲線切換與即時雙語逐字稿（此模式不需 Python 或 FFmpeg 即可使用）。
+
+| 網頁分頁 | 用途 | 一般使用者需要嗎 |
 | --- | --- | --- |
-| **Node.js**（22 LTS 或更新） | 啟動 Web 介面與 API 伺服器 | https://nodejs.org/ |
-| **Python**（3.11 或更新） | 語音合成（Edge-TTS）與 Bot 核心（Windows 安裝時請勾選 **Add python.exe to PATH**） | https://www.python.org/downloads/ |
-| **ffmpeg** | 錄音正規化與音訊合併（缺少時僅能打字） | Windows：`winget install Gyan.FFmpeg`<br>Ubuntu/Debian：`sudo apt update && sudo apt install -y ffmpeg python3-venv` |
+| **Web Bot** | 文字與語音聊天、多輪記憶、`/reset` 與 `/status`、多機器人切換、錄音串流診斷 | **需要** |
+| **即時通話 Live** | Gemini Live API（`gemini-live-1`）WebSocket 低延遲雙向語音通話、即時打斷與雙語字幕 | **推薦試用** |
+| **系統資源** | 即時排隊深度、回應延遲、Prometheus 指標與告警設定 | 選用（管理／開發） |
+| **Compliance** | ISO/IEC 27036 供應商風險盤點、CycloneDX 1.5 SBOM 匯出 | 選用（合規／稽核） |
+| **壓測報告** | 檢視壓力測試圖表與 PDF 報表匯出 | 選用（效能評估） |
+| **Email / ZIP** | 打包下載專案 ZIP 或透過 Google OAuth 寄送報告 | 選用 |
+| **GitHub Explorer** | 貼上 GitHub 網址快速檢視原始碼樹與檔案 | 選用 |
 
-**取得 Gemini API 金鑰（免費額度可開始測試）**：
-1. 登入 https://aistudio.google.com/apikey 並建立 API Key。
-2. 金鑰等同密碼，請勿貼到公開網路或截圖外流。
+### 自適應資源分級（支援 Linux `cgroup` v1/v2）
+自動偵測主機與容器的實際可用 RAM 來套用最安全的併發設定（可用 `DEPLOYMENT_PROFILE` 覆寫）：
+
+| 資源等級 | 有效可用記憶體 | 最大機器人數 | Workers | 佇列深度 | 單檔語音上限 | FFmpeg 併發 | Redis 信號量 |
+|---|---:|---:|---:|---:|---:|---:|---|
+| **Tier-1 (1C/1G)** | `<= 1 GB` | 1 | 1 | 10 | 5 MB | 1 | 停用（本機） |
+| **Tier-2S** | `1 – 2 GB` | 3 | 4 | 32 | 10 MB | 最多 2 | 啟用 |
+| **Tier-2M** | `2 – 4 GB` | 8 | 6 | 64 | 10 MB | 最多 3 | 啟用 |
+| **Tier-2L** | `> 4 GB` | 16 | 8 – 16 | 128 | 10 MB | 最多 4 | 啟用 |
+
+### 可抽換 AI 供應商（雲端或地端皆可）
+- **LLM**：Web 端使用 Google Gemini（`@google/genai` 與 Gemini Live `gemini-live-1`）；Telegram 端支援任何 OpenAI 相容 SSE 端點（`ZEN_API_BASE` / `ZEN_MODEL`），包含地端 **Ollama / vLLM**（在 `ZEN_API_KEY` 填入任意非空佔位字如 `ollama` 即可，無雲端費用）。
+- **STT**：Web 端使用 Gemini 語音轉文字；Telegram 端支援 OpenAI Whisper API 或自架 Whisper（`WHISPER_URL`）。
+- **TTS**：微軟 **Edge-TTS**（免費免金鑰）、**OpenAI TTS**、地端 **Piper** 與 **Gemini TTS**，失敗時自動降級為純文字回覆。
+
+### 縱深防禦安全架構
+- **跨語言單一來源 Prompt Injection 防護**：Python 與 TypeScript 共用同一份規則檔（[`injection_rules.json`](telegram-voice-bot/bot/injection_rules.json)），具備 Unicode NFKC 正規化、隱藏／雙向控制字元清除、`<user_message>` 邊界隔離與輸出機密遮罩（`AIza...`、`ghp_...`、`sk-...`、PEM 私鑰）。
+- **BotGuard 與即時通話 WebSocket 驗證**：AES-256-GCM 綁定 IP/UA 短期權杖、SHA-256 Proof-of-Work 驗證、蜜罐陷阱、突發頻率偵測；即時通話採用 **30 秒單次使用、綁定 IP 的通行證**（`POST /api/bot/live-ticket` + `Sec-WebSocket-Protocol` + 同源 `Origin` 驗證），確保 `GEMINI_API_KEY` 絕不離開伺服器。
+- **預設拒絕存取控制（Fail-Closed）**：`ALLOWED_USER_IDS` 留空即拒絕所有請求；非本機直連或經反向代理的 Web 請求強制要求 `WEB_API_TOKEN`；管理端點支援 `ADMIN_API_TOKEN`。
+- **零機密日誌**：結構化 JSON 日誌器會遞迴遮蔽訊息與巢狀欄位中的金鑰與憑證。
+- **部署前安全基線**：將服務開放至本機以外環境前，請先逐項確認 [部署前安全與維運自我檢查清單](docs/SECURITY_CHECKLIST.md)。
+
+### 內建可觀測性與合規稽核
+- **健康與指標端點**：`/health`（存活檢查）、`/ready`（快取式就緒檢查）、`/metrics`（Prometheus v0.0.4 格式）與即時監控圖表。
+- **分散式追蹤**：W3C `traceparent` 貫穿 HTTP → Queue → Worker → STT/LLM/TTS/FFmpeg。
+- **供應鏈合規**：內建 CycloneDX 1.5 SBOM 匯出（`/api/observability/sbom`）與 ISO/IEC 27036 供應鏈治理面板。
 
 ---
 
-## 4. 第一次安裝與啟動
+## 測試與驗證指令
 
-1. 到 [alicia-w-1228/telegram-voice-bot](https://github.com/alicia-w-1228/telegram-voice-bot) 下載或 `git clone` 專案。
-2. 在專案資料夾執行一鍵啟動腳本：
-   - **Windows 11 (PowerShell)**：
-     ```powershell
-     powershell -ExecutionPolicy Bypass -File .\start-win11.ps1
-     ```
-   - **macOS / Linux**：
-     ```bash
-     chmod +x ./start-linux.sh && ./start-linux.sh
-     ```
-3. 依提示貼上 `GEMINI_API_KEY`（隱藏輸入為正常現象）。
-4. **設定白名單 `ALLOWED_USER_IDS`**：基於安全預設拒絕所有未知來源，請在 `.env` 填入你的純數字 ID（多人以逗號分隔），存檔後重啟。
-5. 用 Chrome / Edge 打開 `http://localhost:3000`。
+```bash
+# TypeScript / Web 檢查
+npm run lint          # TypeScript 型別檢查
+npm run test:guard    # PromptGuard + BotGuard + ClientIP + ActorIdentity 檢查
+npm run test:unit     # 單元測試（Node 內建測試執行器）
+npm run build         # 編譯正式版 Vite 前端
 
----
+# 供應鏈惡意套件掃描（零外部相依）
+node scripts/check-malicious-packages.mjs
 
-## 5. 怎麼使用
+# Python Bot 與橋接層檢查
+cd telegram-voice-bot
+ruff check . && ruff format --check .
+mypy bot/ main.py --ignore-missing-imports
+pytest -v --cov=.
+```
 
-- **打字聊天**：輸入文字按 Enter 送出。
-- **語音聊天**：點擊麥克風說話（首次需允許瀏覽器麥克風權限）。
-- **常用指令**：`/reset`（清除目前對話記憶）、`/status`（查看系統狀態）。
-- **環境健檢**：遇到任何啟動問題，請先在終端機執行 `npm run doctor`。
+壓力測試方法與數據請見 [`LOAD_TEST_REPORT.md`](LOAD_TEST_REPORT.md)。
 
 ---
 
-## 6. 遇到問題怎麼辦
+## 常見問題快速排查
 
 | 常見狀況 | 排查方式 |
 | --- | --- |
 | 找不到 `node`／`python`／`ffmpeg` | 安裝後請**關閉並重開終端機**，再執行 `npm run doctor` 確認。 |
-| 可以打字但無法語音 | 確認已安裝 `ffmpeg` 且瀏覽器在 `http://localhost:3000` 已允許麥克風權限。 |
-| 出現「未授權」或被拒絕 | 檢查 `.env` 是否已設定 `ALLOWED_USER_IDS`，並重新啟動伺服器。 |
-| 遠端存取回傳 403 | 非本機直連（或經反向代理）必須在 `.env` 設定 `WEB_API_TOKEN`。 |
-
-若仍無法解決，請附上終端機錯誤訊息（**務必移除 API 金鑰**）至 [Issues 頁面](https://github.com/alicia-w-1228/telegram-voice-bot/issues) 回報。
+| 可以打字但無法語音 | 一般語音模式需確認已安裝 `ffmpeg`；瀏覽器在 `http://localhost:3000` 或 HTTPS 需允許麥克風權限。 |
+| 出現「未授權」或被拒絕 | 檢查 `.env` 是否已設定 `ALLOWED_USER_IDS`，存檔後重新啟動伺服器。 |
+| 遠端存取回傳 403 | 非本機直連（或經反向代理）必須在 `.env` 設定 `WEB_API_TOKEN`（代理後方另需設 `TRUST_PROXY=1`）。 |
 
 ---
 
-## 7. 安全小提醒與部署前自我檢查
+## 完整文件索引
 
-- `.env` 僅存於本機（已列入 `.gitignore`），請勿上傳或分享給他人，並確認檔案權限為 `600`。
-- 預設僅監聽本機 `127.0.0.1:3000`；對外開放前請設定 `WEB_API_TOKEN`、`ADMIN_API_TOKEN` 與 HTTPS 反向代理。
-- 內建 Prompt Guard、金鑰脫敏與 BotGuard 屬縱深防禦輔助機制，請仍避免在對話中輸入密碼或機敏個資。
-- **正式啟用或部署到主機前，請務必逐項核對**：[部署前安全與維運自我檢查清單（SECURITY_CHECKLIST.md）](docs/SECURITY_CHECKLIST.md)。
-- 完整技術規格與安全權衡請參閱 [開發者說明](docs/開發者說明.md) 與 [安全設計與取捨](docs/安全設計與取捨.md)。
+- [部署前安全與維運自我檢查清單（SECURITY_CHECKLIST.md）](docs/SECURITY_CHECKLIST.md)
+- [English README](README.md)
+- [Telegram Bot 技術文件](telegram-voice-bot/README.md)
+- [開發者說明](docs/開發者說明.md)
+- [本機雙平台啟動與開發環境腳本說明](README_LOCAL_RUN.md)
+- [安全設計與取捨](docs/安全設計與取捨.md)
+- [開發安全規範](docs/開發安全規範.md)
+- [測試覆蓋矩陣](docs/測試覆蓋矩陣.md)
+- [版本更新紀錄（CHANGELOG）](CHANGELOG.md) · [貢獻指南](.github/CONTRIBUTING.md) · [安全回報政策](.github/SECURITY.md)
+
+---
+
+## 參與貢獻與授權
+
+歡迎提交 PR、Issue 與功能建議！請先閱讀 [貢獻指南](.github/CONTRIBUTING.md) 或使用 [Bug 回報](https://github.com/alicia-w-1228/telegram-voice-bot/issues/new?template=bug_report.yml) / [功能許願](https://github.com/alicia-w-1228/telegram-voice-bot/issues/new?template=feature_request.yml) 模板。
+
+如果這個專案對你有幫助，歡迎點一顆 **Star** 支持！本專案採用 [MIT License](LICENSE) 釋出。

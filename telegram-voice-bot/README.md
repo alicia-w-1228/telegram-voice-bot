@@ -14,11 +14,11 @@ transcription, TTS replies, and daily quota enforcement via Redis.
 - **Daily quotas** — Redis Lua atomic counter with TTL, fail-open, `Asia/Taipei` timezone
 - **Single-worker & bounded queue** — `BOT_WORKERS=1`, `CONCURRENT_UPDATES=1`,
   `BOT_QUEUE_MAXSIZE=10` for predictable memory usage and load shedding on low-RAM hosts
-- **Voice file cap** — `MAX_VOICE_BYTES=10 MB`, downloaded to disk temp dir (not `BytesIO`)
-- **TTS concurrency & timeout guards** — max 3 simultaneous TTS requests, per-sentence
+- **Voice file cap** — `MAX_VOICE_BYTES` defaults to 5 MB on Tier-1 (1C/1G) and 10 MB on Tier-2, downloaded to disk temp dir (not `BytesIO`)
+- **TTS concurrency & timeout guards** — bounded simultaneous TTS requests (tier-adaptive), per-sentence
   timeout (`TTS_TIMEOUT_SEC`) with graceful fallback to text-only replies
-- **ffmpeg concat hardening** — single-threaded (`-threads 1`) re-encoding with
-  `libmp3lame -q:a 4`, serialized via `Semaphore(1)`, and hard timeout (`FFMPEG_TIMEOUT_SEC`)
+- **ffmpeg concat hardening** — single-threaded (`-threads 1`) lossless stream copy (`-c copy`)
+  with automatic fallback to `libmp3lame -q:a 4`, serialized via `Semaphore`, and hard timeout (`FFMPEG_TIMEOUT_SEC`)
   with subprocess kill on hang
 - **Retry/backoff** — 429/5xx retry with `Retry-After` honouring for LLM and transcription
 - **Generic user errors & redacted logs** — internal details never leaked to users,
@@ -187,14 +187,6 @@ For production on a 1 vCPU / 1.4 GiB host:
 - Configure Redis with `maxmemory 64mb`, `maxmemory-policy allkeys-lru`, and
   disable RDB/AOF persistence (`save ""`, `appendonly no`) to eliminate `fork()`
   copy-on-write memory spikes (trade-off: daily quota counters reset if Redis restarts).
-
-## Pending Changes
-
-- `.github/workflows/ai-code-review.yml` hardcodes the AI review model ID.
-  Once the `OPENCODE_REVIEW_MODEL` repository variable exists
-  (**Settings → Secrets and variables → Actions → Variables**), switch the
-  workflow to `${{ vars.OPENCODE_REVIEW_MODEL }}` so no model ID is hardcoded
-  in the AI-review workflow or its documentation.
 
 ## License
 

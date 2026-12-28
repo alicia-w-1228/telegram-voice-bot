@@ -6,7 +6,7 @@
 
 **Production-hardened, resource-adaptive AI voice assistant for Telegram and Browser — runs smoothly on a 1 vCPU / 1 GB RAM VPS and auto-scales up to a 16-bot high-concurrency fleet.**
 
-[English](README.md) · [繁體中文使用手冊](README.zh-TW.md) · [Telegram Bot Docs](telegram-voice-bot/README.md) · [Security Design](docs/安全設計與取捨.md)
+[English](README.md) · [繁體中文完整說明](README.zh-TW.md) · [Telegram Bot Docs](telegram-voice-bot/README.md) · [Security Checklist](docs/SECURITY_CHECKLIST.md) · [Security Design](docs/安全設計與取捨.md)
 
 [![CI](https://github.com/alicia-w-1228/telegram-voice-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/alicia-w-1228/telegram-voice-bot/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/alicia-w-1228/telegram-voice-bot?style=flat&color=10b981)](https://github.com/alicia-w-1228/telegram-voice-bot/releases)
@@ -32,7 +32,7 @@ Most open-source Telegram voice bots are fragile single-file scripts that crash 
 | **Voice Latency** | Waits for full LLM reply → slow TTS | **SSE LLM streaming** → incremental $O(n)$ sentence splitting → **parallel TTS** → lossless `-c copy` FFmpeg concat |
 | **Real-Time Live Call** | Push-to-talk only | Native **Gemini Live API (`gemini-live-1`, free-tier friendly)** over full-duplex WebSocket — 16 kHz AudioWorklet PCM ↑ / 24 kHz PCM ↓ with instant **Barge-in** & live bilingual transcripts |
 | **Browser Console** | None (Telegram only) | Built-in **Web Voice Console** & **Live Voice Call** tab with zero-copy binary audio streaming, live mic diagnostics & Prometheus dashboard |
-| **AI & API Security** | Raw prompt pass-through | Shared Python/TS **Prompt Injection Guard** (NFKC + delimiters + secret redaction) + **AES-256-GCM BotGuard** PoW |
+| **AI & API Security** | Raw prompt pass-through | Shared Python/TS **Prompt Injection Guard** (NFKC + delimiters + secret redaction) + **AES-256-GCM BotGuard** PoW + single-use WS tickets |
 | **Observability** | `print()` debugging | Native **Prometheus `/metrics`**, **W3C TraceContext**, structured JSON logs with secret redaction, `/health` & `/ready` |
 | **Supply Chain** | Unpinned deps | SHA-pinned Actions, `pip --require-hashes`, `npm ci --ignore-scripts`, gitleaks, malicious-package scanner & **CycloneDX SBOM** |
 
@@ -45,11 +45,13 @@ flowchart LR
   subgraph Clients
     TG["Telegram App\n(Voice & Text)"]
     WEB["Web Voice Console\n(React 19 + Zero-Copy Audio)"]
+    LIVE["Live Voice Call Tab\n(AudioWorklet 16kHz ↑ / 24kHz ↓)"]
   end
 
   subgraph Edge["Edge & Guard Layer"]
     BG["BotGuard\n(AES-256-GCM + PoW)"]
     PG["Prompt Guard\n(Shared NFKC + Rules SSOT)"]
+    WS["Zero-Dep RFC 6455 Proxy\n(Single-Use Ticket + Origin Check)"]
   end
 
   subgraph Core["Adaptive Voice Pipeline"]
@@ -57,7 +59,11 @@ flowchart LR
     STT["Whisper / Gemini STT\n(Disk-Streamed)"]
     LLM["OpenAI-Compatible /\nGemini LLM (SSE Stream)"]
     TTS["Parallel TTS\n(Edge / OpenAI / Piper / Gemini)"]
-    FF["Single-Thread FFmpeg\n(-c copy / MP3)"]
+    FF["Single-Thread FFmpeg\n(-c copy / MP3 fallback)"]
+  end
+
+  subgraph Realtime["Real-Time Voice"]
+    GL["Gemini Live API\n(gemini-live-1 Bidi WS)"]
   end
 
   subgraph Infra["State & Observability"]
@@ -67,9 +73,11 @@ flowchart LR
 
   TG --> PG
   WEB --> BG --> PG
+  LIVE --> BG --> WS --> GL
   PG --> WFQ --> STT --> LLM --> TTS --> FF
   WFQ -.-> RD
   Core -.-> OBS
+  WS -.-> OBS
 ```
 
 ---
@@ -130,28 +138,29 @@ Systemd unit templates for 1C/1G and standard hosts are included in [`telegram-v
 
 ## Key Features
 
-### Dual-Mode Voice & Multi-Turn Chat
-- **Telegram Bot**: Handles voice notes (`.ogg`/Opus, capped & disk-streamed up to 10 MB) and text with SSE streaming edits, automatic UTF-16 message chunking (4,096 code-unit safe), per-chat rolling memory, `/reset`, and `/verify`.
-- **Web Voice Console**: Browser microphone capture with live dB level metering, zero-copy binary upload (`/api/bot/voice-stream`), multi-bot switching, live voice stream diagnostics, and automatic fallback between Edge-TTS and Gemini TTS.
+### Multi-Mode Voice & Multi-Turn Chat
+- **Telegram Bot**: Handles voice notes (`.ogg`/Opus, disk-streamed, capped at 5 MB on Tier-1 1C/1G and 10 MB on Tier-2) and text with SSE streaming edits, automatic UTF-16 message chunking (4,096 code-unit safe), per-chat rolling memory, `/reset`, and `/verify`.
+- **Web Voice Console (`Web Bot`)**: Browser microphone capture with live dB level metering, zero-copy binary upload (`/api/bot/voice-stream`), multi-bot switching, live voice stream diagnostics, and automatic fallback between Edge-TTS and Gemini TTS.
+- **Real-Time Live Call (`即時通話 Live`)**: Full-duplex WebSocket streaming to **Gemini Live API** (`gemini-live-1`, configurable via `GEMINI_LIVE_MODEL`), using browser `AudioWorklet` 16 kHz PCM capture, gapless 24 kHz PCM playback, instant **Barge-in** interruption, voice preset selection, and live bilingual transcripts — no Python/FFmpeg required for Live Call mode.
 
 ### Adaptive Resource Profiles (`cgroup` v1/v2 Aware)
 Automatically detects host RAM and container cgroup limits to choose the safest concurrency profile (override via `DEPLOYMENT_PROFILE`):
 
-| Profile Tier | Effective RAM | Max Bots | Workers | Queue Depth | FFmpeg Concurrency | Redis Semaphores |
-|---|---:|---:|---:|---:|---:|---|
-| **Tier-1 (1C/1G)** | `<= 1 GB` | 1 | 1 | 10 | 1 | Disabled (local) |
-| **Tier-2S** | `1 – 2 GB` | 3 | 4 | 32 | up to 2 | Enabled |
-| **Tier-2M** | `2 – 4 GB` | 8 | 6 | 64 | up to 3 | Enabled |
-| **Tier-2L** | `> 4 GB` | 16 | 8 – 16 | 128 | up to 4 | Enabled |
+| Profile Tier | Effective RAM | Max Bots | Workers | Queue Depth | Max Voice Size | FFmpeg Concurrency | Redis Semaphores |
+|---|---:|---:|---:|---:|---:|---:|---|
+| **Tier-1 (1C/1G)** | `<= 1 GB` | 1 | 1 | 10 | 5 MB | 1 | Disabled (local) |
+| **Tier-2S** | `1 – 2 GB` | 3 | 4 | 32 | 10 MB | up to 2 | Enabled |
+| **Tier-2M** | `2 – 4 GB` | 8 | 6 | 64 | 10 MB | up to 3 | Enabled |
+| **Tier-2L** | `> 4 GB` | 16 | 8 – 16 | 128 | 10 MB | up to 4 | Enabled |
 
-### Pluggable AI Providers (Cloud or 100% Local)
-- **LLM**: Google Gemini (`@google/genai`) on Web, any OpenAI-compatible SSE endpoint (`ZEN_API_BASE` / `ZEN_MODEL`) on Telegram — including **100% local Ollama / vLLM** with no external cloud API key required.
+### Pluggable AI Providers (Cloud or Local)
+- **LLM**: Google Gemini (`@google/genai` + Gemini Live `gemini-live-1`) on Web; any OpenAI-compatible SSE endpoint (`ZEN_API_BASE` / `ZEN_MODEL`) on Telegram — including local **Ollama / vLLM** (set any non-empty placeholder in `ZEN_API_KEY`, e.g., `ollama`, with zero cloud billing).
 - **STT**: Gemini audio transcription on Web, OpenAI Whisper API or self-hosted Whisper (`WHISPER_URL`) on Telegram.
 - **TTS**: Microsoft **Edge-TTS** (free, zero key), **OpenAI TTS**, local **Piper**, and **Gemini TTS** with graceful text-only degradation.
 
 ### Defense-in-Depth Security
 - **Prompt Injection Guard (Cross-Language SSOT)**: Single rule source ([`injection_rules.json`](telegram-voice-bot/bot/injection_rules.json)) compiled into both Python and TypeScript, featuring Unicode NFKC normalization, invisible/bidi character stripping, `<user_message>` delimiters, and output secret redaction (`AIza...`, `ghp_...`, `sk-...`, PEM private keys).
-- **BotGuard Anti-Abuse**: AES-256-GCM IP/UA-bound short-lived tokens, SHA-256 Proof-of-Work challenges, honeypot traps, burst/cadence detection, and exponential quarantine.
+- **BotGuard & Live Voice WebSocket Auth**: AES-256-GCM IP/UA-bound short-lived tokens, SHA-256 Proof-of-Work challenges, honeypot traps, burst/cadence detection, and **30-second single-use IP-bound tickets** (`POST /api/bot/live-ticket` + `Sec-WebSocket-Protocol` + same-origin check) keeping `GEMINI_API_KEY` strictly server-side.
 - **Fail-Closed Access Control**: Empty `ALLOWED_USER_IDS` denies all requests by default; non-loopback or reverse-proxied web requests require `WEB_API_TOKEN`; admin mutations support `ADMIN_API_TOKEN`.
 - **Zero-Secret Logging**: Structured JSON logger recursively redacts credentials across messages and nested metadata fields.
 - **Operator Baseline**: Review the [Pre-Deployment Security & Operations Checklist](docs/SECURITY_CHECKLIST.md) before exposing any instance beyond localhost.
