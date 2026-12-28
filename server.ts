@@ -131,8 +131,7 @@ function inspectGeminiKeyConfig(): { state: ApiKeyState; hint: string } {
   };
 }
 
-const EPHEMERAL_HMAC_KEY = crypto.randomBytes(32);
-const geminiClientCache = new Map<string, GoogleGenAI>();
+const geminiClientCache = new Map<string, { apiKey: string; client: GoogleGenAI }>();
 
 function getGeminiClient(apiVersion?: string): GoogleGenAI {
   const check = inspectGeminiKeyConfig();
@@ -140,10 +139,9 @@ function getGeminiClient(apiVersion?: string): GoogleGenAI {
     throw new Error(check.hint);
   }
   const apiKey = (process.env.GEMINI_API_KEY ?? '').trim();
-  const keyTag = crypto.createHmac('sha256', EPHEMERAL_HMAC_KEY).update(apiKey, 'utf-8').digest('hex').slice(0, 16);
-  const cacheKey = `${apiVersion ?? 'default'}:${keyTag}`;
+  const cacheKey = apiVersion ?? 'default';
   const cached = geminiClientCache.get(cacheKey);
-  if (cached) return cached;
+  if (cached && cached.apiKey === apiKey) return cached.client;
 
   if (geminiClientCache.size >= 8) {
     geminiClientCache.clear();
@@ -157,7 +155,7 @@ function getGeminiClient(apiVersion?: string): GoogleGenAI {
       },
     },
   });
-  geminiClientCache.set(cacheKey, client);
+  geminiClientCache.set(cacheKey, { apiKey, client });
   return client;
 }
 
@@ -1310,9 +1308,15 @@ function getClientIp(req: express.Request): string {
 }
 
 function timingSafeEqualStr(a: string, b: string): boolean {
-  const macA = crypto.createHmac('sha256', EPHEMERAL_HMAC_KEY).update(a, 'utf-8').digest();
-  const macB = crypto.createHmac('sha256', EPHEMERAL_HMAC_KEY).update(b, 'utf-8').digest();
-  return crypto.timingSafeEqual(macA, macB);
+  const bufA = Buffer.from(a, 'utf-8');
+  const bufB = Buffer.from(b, 'utf-8');
+  const len = Math.max(bufA.length, bufB.length, 1);
+  const paddedA = Buffer.alloc(len);
+  const paddedB = Buffer.alloc(len);
+  bufA.copy(paddedA);
+  bufB.copy(paddedB);
+  const bytesEqual = crypto.timingSafeEqual(paddedA, paddedB);
+  return bytesEqual && bufA.length === bufB.length;
 }
 
 function isLoopbackAddress(remoteAddress: string | undefined): boolean {
@@ -2808,7 +2812,13 @@ async function createServer() {
   });
 
   app.delete('/api/observability/voice-diagnostics', (req, res) => {
-    if (!verifyOptionalAdminToken(req, res)) return;
+    const rate = checkRateLimit(getClientIp(req));
+    if (!rate.allowed) {
+      res.status(429).json({
+        error: `請求過於頻繁，請於 ${rate.retryAfterSec} 秒後再試。`,
+      });
+      return;
+    }
     recentVoiceDiagnostics.length = 0;
     savePersistedVoiceDiagnostics(recentVoiceDiagnostics);
     res.setHeader('Cache-Control', 'no-store');
