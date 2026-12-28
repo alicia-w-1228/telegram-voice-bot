@@ -1,0 +1,40 @@
+---
+engines:
+  lizard:
+    enabled: true
+    exclude_paths:
+      - "tests/**"
+      - "telegram-voice-bot/tests/**"
+      - "telegram-voice-bot/loadtest/**"
+  duplication:
+    enabled: true
+    exclude_paths:
+      - "tests/**"
+      - "telegram-voice-bot/tests/**"
+      - "telegram-voice-bot/loadtest/**"
+  metrics:
+    enabled: true
+    exclude_paths:
+      - "tests/**"
+      - "telegram-voice-bot/tests/**"
+      - "telegram-voice-bot/loadtest/**"
+
+exclude_paths:
+  # Lockfiles and generated artifacts (verified by CI lockfile & perf checks)
+  - "package-lock.json"
+  - "bun.lock"
+  - "**/*.lock"
+  - "promptGuardRules.generated.ts"
+  # Build outputs, vendor dependencies, and caches
+  - "dist/**"
+  - "node_modules/**"
+  - ".venv/**"
+  - "**/__pycache__/**"
+  # Documentation and static media assets
+  - "docs/**"
+  - "src/assets/**"
+  - "**/*.md"
+  # Automated test suites and load-test harnesses (checked by pytest & ruff)
+  - "tests/**"
+  - "telegram-voice-bot/tests/**"
+  - "telegram-voice-bot/loadtest/**"

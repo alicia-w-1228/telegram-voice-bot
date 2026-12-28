@@ -118,9 +118,10 @@ docker compose --profile telegram up -d
 
 ---
 
-## 7. 安全小提醒與已知限制
+## 7. 安全小提醒與部署前自我檢查
 
-- `.env` 僅存於本機（已列入 `.gitignore`），請勿上傳或分享給他人。
+- `.env` 僅存於本機（已列入 `.gitignore`），請勿上傳或分享給他人，並確認檔案權限為 `600`。
 - 預設僅監聽本機 `127.0.0.1:3000`；對外開放前請設定 `WEB_API_TOKEN`、`ADMIN_API_TOKEN` 與 HTTPS 反向代理。
 - 內建 Prompt Guard、金鑰脫敏與 BotGuard 屬縱深防禦輔助機制，請仍避免在對話中輸入密碼或機敏個資。
+- **正式啟用或部署到主機前，請務必逐項核對**：[部署前安全與維運自我檢查清單（SECURITY_CHECKLIST.md）](docs/SECURITY_CHECKLIST.md)。
 - 完整技術規格與安全權衡請參閱 [開發者說明](docs/開發者說明.md) 與 [安全設計與取捨](docs/安全設計與取捨.md)。
