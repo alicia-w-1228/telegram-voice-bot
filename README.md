@@ -143,8 +143,8 @@ Automatically detects host RAM and container cgroup limits to choose the safest 
 | **Tier-2M** | `2 – 4 GB` | 8 | 6 | 64 | up to 3 | Enabled |
 | **Tier-2L** | `> 4 GB` | 16 | 8 – 16 | 128 | up to 4 | Enabled |
 
-### Pluggable AI Providers
-- **LLM**: Google Gemini (`@google/genai`) on Web, any OpenAI-compatible SSE endpoint (`ZEN_API_BASE` / `ZEN_MODEL`) on Telegram.
+### Pluggable AI Providers (Cloud or 100% Local)
+- **LLM**: Google Gemini (`@google/genai`) on Web, any OpenAI-compatible SSE endpoint (`ZEN_API_BASE` / `ZEN_MODEL`) on Telegram — including **100% local Ollama / vLLM** with no external cloud API key required.
 - **STT**: Gemini audio transcription on Web, OpenAI Whisper API or self-hosted Whisper (`WHISPER_URL`) on Telegram.
 - **TTS**: Microsoft **Edge-TTS** (free, zero key), **OpenAI TTS**, local **Piper**, and **Gemini TTS** with graceful text-only degradation.
 
@@ -153,6 +153,7 @@ Automatically detects host RAM and container cgroup limits to choose the safest 
 - **BotGuard Anti-Abuse**: AES-256-GCM IP/UA-bound short-lived tokens, SHA-256 Proof-of-Work challenges, honeypot traps, burst/cadence detection, and exponential quarantine.
 - **Fail-Closed Access Control**: Empty `ALLOWED_USER_IDS` denies all requests by default; non-loopback or reverse-proxied web requests require `WEB_API_TOKEN`; admin mutations support `ADMIN_API_TOKEN`.
 - **Zero-Secret Logging**: Structured JSON logger recursively redacts credentials across messages and nested metadata fields.
+- **Operator Baseline**: Review the [Pre-Deployment Security & Operations Checklist](docs/SECURITY_CHECKLIST.md) before exposing any instance beyond localhost.
 
 ### Built-In Observability & Compliance
 - **Endpoints**: `/health` (liveness), `/ready` (cached single-flight readiness), `/metrics` (Prometheus v0.0.4 exposition format), plus live UI telemetry charts.
@@ -186,6 +187,7 @@ See [`LOAD_TEST_REPORT.md`](LOAD_TEST_REPORT.md) for benchmark methodology and l
 
 ## Documentation
 
+- [Pre-Deployment Security & Operations Checklist (部署前安全自我檢查清單)](docs/SECURITY_CHECKLIST.md)
 - [繁體中文完整使用手冊（新手友好）](README.zh-TW.md)
 - [Telegram Bot Technical Guide](telegram-voice-bot/README.md)
 - [Developer Guide (開發者說明)](docs/開發者說明.md)
