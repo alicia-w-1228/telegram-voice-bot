@@ -84,7 +84,14 @@ flowchart LR
 
 ## 60-Second Quick Start
 
-### Option 1: Docker Compose (Recommended — Zero Local Setup)
+### Option 1: Download Pre-Built Release (Easiest — Windows & Linux)
+
+Download the verified release archive for your OS from [**GitHub Releases**](https://github.com/alicia-w-1228/telegram-voice-bot/releases/latest) (each package includes pre-built `dist/`, `INSTALL.md`, `SHA256SUMS.txt`, and CycloneDX SBOMs):
+
+- **Windows 11 / 10**: Download `telegram-voice-bot-v2.0.0-windows.zip` + `SHA256SUMS.txt` → verify `Get-FileHash .\telegram-voice-bot-v2.0.0-windows.zip -Algorithm SHA256` → extract → double-click **`Start-Windows.bat`** (or run `powershell -NoProfile -ExecutionPolicy Bypass -File .\start-win11.ps1`). Full guide: [`docs/release/INSTALL-WINDOWS.md`](docs/release/INSTALL-WINDOWS.md).
+- **Linux / macOS**: Download `telegram-voice-bot-v2.0.0-linux.tar.gz` + `SHA256SUMS.txt` → verify `sha256sum -c SHA256SUMS.txt --ignore-missing` → extract → run `chmod +x ./start-linux.sh && ./start-linux.sh`. Full guide: [`docs/release/INSTALL-LINUX.md`](docs/release/INSTALL-LINUX.md).
+
+### Option 2: Docker Compose (Zero Local Runtime Setup)
 
 Run the **Web Voice Console + Redis** in one command:
 
@@ -106,7 +113,7 @@ cp telegram-voice-bot/.env.example telegram-voice-bot/.env
 docker compose --profile telegram up -d
 ```
 
-### Option 2: One-Click Local Run (Web Console + Python Voice Engine)
+### Option 3: One-Click Local Run from Source (Web Console + Python Voice Engine)
 
 **Prerequisites**: Node.js 22+, Python 3.11+, and `ffmpeg`.
 
@@ -116,12 +123,12 @@ docker compose --profile telegram up -d
   ```
 - **Windows 11 (PowerShell)**:
   ```powershell
-  powershell -ExecutionPolicy Bypass -File .\start-win11.ps1
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\start-win11.ps1
   ```
 
 Run `npm run doctor` anytime to verify your local environment, Python venv, FFmpeg, and API keys.
 
-### Option 3: Lightweight Telegram Bot Only (1C/1G VPS)
+### Option 4: Lightweight Telegram Bot Only (1C/1G VPS)
 
 ```bash
 cd telegram-voice-bot

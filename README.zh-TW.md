@@ -84,7 +84,14 @@ flowchart LR
 
 ## 60 秒快速啟動
 
-### 方式 1：Docker Compose（推薦 — 免本機環境安裝）
+### 方式 1：直接下載官方發行版（最簡單 — 分 Windows 與 Linux 兩個版本）
+
+前往 [**GitHub Releases 發行頁**](https://github.com/alicia-w-1228/telegram-voice-bot/releases/latest) 下載對應作業系統的壓縮包（皆含預先編譯的 `dist/`、專屬 `INSTALL.md`、`SHA256SUMS.txt` 與 CycloneDX SBOM）：
+
+- **Windows 11 / 10**：下載 `telegram-voice-bot-v2.0.0-windows.zip` 與 `SHA256SUMS.txt` → 在 PowerShell 執行 `Get-FileHash .\telegram-voice-bot-v2.0.0-windows.zip -Algorithm SHA256` 核對雜湊 → 解壓後點兩下 **`Start-Windows.bat`**（或執行 `powershell -NoProfile -ExecutionPolicy Bypass -File .\start-win11.ps1`）。完整步驟：[`docs/release/INSTALL-WINDOWS.md`](docs/release/INSTALL-WINDOWS.md)。
+- **Linux / macOS**：下載 `telegram-voice-bot-v2.0.0-linux.tar.gz` 與 `SHA256SUMS.txt` → 執行 `sha256sum -c SHA256SUMS.txt --ignore-missing` 核對雜湊 → 解壓後執行 `chmod +x ./start-linux.sh && ./start-linux.sh`。完整步驟：[`docs/release/INSTALL-LINUX.md`](docs/release/INSTALL-LINUX.md)。
+
+### 方式 2：Docker Compose（免本機環境安裝）
 
 一行指令啟動 **Web 語音控制台 + Redis**：
 
@@ -106,7 +113,7 @@ cp telegram-voice-bot/.env.example telegram-voice-bot/.env
 docker compose --profile telegram up -d
 ```
 
-### 方式 2：本機一鍵啟動（Web 控制台 + Python 語音引擎）
+### 方式 3：從原始碼一鍵啟動（Web 控制台 + Python 語音引擎）
 
 **事前準備**：[Node.js 22+](https://nodejs.org/)、[Python 3.11+](https://www.python.org/downloads/)（Windows 請勾選 **Add python.exe to PATH**）、以及 `ffmpeg`（Windows：`winget install Gyan.FFmpeg`；Ubuntu/Debian：`sudo apt update && sudo apt install -y ffmpeg python3-venv`）。
 
@@ -116,12 +123,12 @@ docker compose --profile telegram up -d
   ```
 - **Windows 11（PowerShell）**：
   ```powershell
-  powershell -ExecutionPolicy Bypass -File .\start-win11.ps1
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\start-win11.ps1
   ```
 
 首次執行會引導以**隱藏輸入**填入 [Google AI Studio](https://aistudio.google.com/apikey) 申請的 `GEMINI_API_KEY`（免費額度即可開始測試）。隨時可執行 `npm run doctor` 檢查 Node、Python 虛擬環境、FFmpeg 與 `.env` 設定是否就緒。
 
-### 方式 3：只跑輕量 Telegram Bot（1C/1G VPS）
+### 方式 4：只跑輕量 Telegram Bot（1C/1G VPS）
 
 ```bash
 cd telegram-voice-bot

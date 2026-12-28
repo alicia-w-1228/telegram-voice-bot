@@ -2,16 +2,16 @@ $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 Write-Output ""
-Write-Output "=== Web Voice Bot (Windows 11) 啟動與防呆檢查 ==="
+Write-Output "=== Web Voice Bot (Windows 11) 安全啟動與防呆檢查 ==="
 
-# 1. Node.js 20+ check
+# 1. Node.js 22+ check (required for native Node WebSocket in Gemini Live voice proxy)
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
-    Write-Error "找不到 node，請先安裝 Node.js 20+ (https://nodejs.org/) 並重開終端機。"
+    Write-Error "找不到 node，請先安裝 Node.js 22 LTS 以上版本 (https://nodejs.org/) 並重開終端機。"
 }
 $nodeVer = (& node -v).Trim().TrimStart("v")
 $nodeMajor = [int]($nodeVer.Split(".")[0])
-if ($nodeMajor -lt 20) {
-    Write-Error "Node.js 版本過舊 (目前 v$nodeVer)，請升級至 Node.js 20+ (https://nodejs.org/)。"
+if ($nodeMajor -lt 22) {
+    Write-Error "Node.js 版本過舊 (目前 v$nodeVer)，請升級至 Node.js 22 LTS 以上版本 (https://nodejs.org/)。"
 }
 Write-Output "[OK] Node.js v$nodeVer"
 
@@ -28,7 +28,7 @@ Write-Output "[OK] Python $pyVer"
 
 # 3. ffmpeg check
 if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
-    Write-Warning "找不到 ffmpeg！純文字對話仍可用，但麥克風語音辨識與 MP3 語音回覆會失敗。"
+    Write-Warning "找不到 ffmpeg！純文字對話與「即時通話 Live」仍可用，但一般語音訊息轉檔與 MP3 回覆會失敗。"
     Write-Output "    安裝指令：winget install Gyan.FFmpeg  （裝完後請重開終端機）"
 } else {
     Write-Output "[OK] ffmpeg 已安裝"
@@ -47,26 +47,39 @@ if ((Test-Path ".git") -and (Get-Command git -ErrorAction SilentlyContinue)) {
     }
 }
 
-# 5. Install Node.js dependencies
+# 5. Install Node.js dependencies safely (never run untrusted third-party install scripts)
 if (-not (Test-Path "node_modules")) {
-    Write-Output "正在安裝 Node.js 依賴 (npm ci --ignore-scripts)..."
+    Write-Output "正在安全安裝 Node.js 依賴 (npm ci --ignore-scripts)..."
     npm ci --ignore-scripts
     npm rebuild esbuild
 }
 
-# 6. Create Python venv & install dependencies
+# 6. Create isolated Python venv & install hash-verified production dependencies only
 $venvPy = ".\telegram-voice-bot\.venv\Scripts\python.exe"
 if (-not (Test-Path $venvPy)) {
-    Write-Output "正在建立 Python 虛擬環境並安裝依賴..."
+    Write-Output "正在建立 Python 虛擬環境並以雜湊驗證安裝正式依賴 (requirements.lock)..."
     python -m venv telegram-voice-bot\.venv
-    & $venvPy -m pip install --upgrade pip
-    & $venvPy -m pip install --require-hashes -r telegram-voice-bot\requirements-dev.lock
+    & $venvPy -m pip install --require-hashes -r telegram-voice-bot\requirements.lock
 }
 
-# 7. Foolproof .env & GEMINI_API_KEY setup (masked input, never echoes key)
+function Protect-EnvFileAcl([string]$filePath) {
+    if (-not (Test-Path $filePath)) { return }
+    if (Get-Command icacls -ErrorAction SilentlyContinue) {
+        try {
+            $owner = "$env:USERDOMAIN\$env:USERNAME"
+            if ([string]::IsNullOrWhiteSpace($env:USERDOMAIN)) { $owner = $env:USERNAME }
+            & icacls $filePath /inheritance:r /grant:r "${owner}:(R,W)" | Out-Null
+        } catch {
+            # Ignore ACL failures on non-NTFS / FAT32 / exFAT volumes
+        }
+    }
+}
+
+# 7. Foolproof .env, GEMINI_API_KEY & ALLOWED_USER_IDS setup (masked input + NTFS owner-only ACL)
 if (-not (Test-Path ".env")) {
     Copy-Item ".env.example" ".env"
-    Write-Output "[INFO] 已從 .env.example 建立本機 .env（已在 .gitignore 排除，不會上傳 Git）"
+    Protect-EnvFileAcl ".env"
+    Write-Output "[INFO] 已從 .env.example 建立本機 .env（已套用目前使用者專用存取權限）"
 }
 
 function Get-EnvValue([string]$filePath, [string]$keyName) {
@@ -98,6 +111,7 @@ function Set-EnvValue([string]$filePath, [string]$keyName, [string]$newValue) {
         $out += "$keyName=`"$newValue`""
     }
     [System.IO.File]::WriteAllLines((Resolve-Path $filePath), $out, (New-Object System.Text.UTF8Encoding($false)))
+    Protect-EnvFileAcl $filePath
 }
 
 $placeholderPattern = "^(MY_GEMINI_API_KEY|YOUR_API_KEY|YOUR_GEMINI_API_KEY|REPLACE_ME|CHANGEME|EXAMPLE|TEST|XXX+|TODO|<.*>)$"
@@ -123,12 +137,36 @@ if ([string]::IsNullOrWhiteSpace($existingKey) -or ($existingKey -imatch $placeh
         Write-Error "金鑰為空或格式無效（Gemini API Key 僅允許英數字與 _ -，且長度至少 20 字元）。請重新執行本腳本。"
     }
     Set-EnvValue ".env" "GEMINI_API_KEY" $plainKey
-    Write-Output "[OK] 已安全寫入本機 .env（已受 .gitignore 保護）"
+    Write-Output "[OK] 已安全寫入本機 .env（已套用本機帳號專用權限）"
 } else {
+    Protect-EnvFileAcl ".env"
     Write-Output "[OK] GEMINI_API_KEY 已就緒"
 }
 
-# 8. Port check
+$existingAllowlist = Get-EnvValue ".env" "ALLOWED_USER_IDS"
+if ([string]::IsNullOrWhiteSpace($existingAllowlist)) {
+    $existingAllowlist = $env:ALLOWED_USER_IDS
+}
+if ([string]::IsNullOrWhiteSpace($existingAllowlist)) {
+    Write-Output ""
+    Write-Output "尚未設定 ALLOWED_USER_IDS（安全預設拒絕所有未知來源）。"
+    Write-Output "請輸入允許使用 Web Bot 的純數字使用者 ID（例如你的 Telegram User ID，或自訂本機專用正整數；直接按 Enter 可略過，維持預設拒絕）："
+    $inputIds = (Read-Host "ALLOWED_USER_IDS").Trim() -replace "\s+", ""
+    if (-not [string]::IsNullOrWhiteSpace($inputIds)) {
+        if ($inputIds -match "^[1-9][0-9]*(,[1-9][0-9]*)*$") {
+            Set-EnvValue ".env" "ALLOWED_USER_IDS" $inputIds
+            Write-Output "[OK] 已將白名單寫入本機 .env"
+        } else {
+            Write-Warning "格式必須為正整數（多人以逗號分隔），本次略過，維持預設拒絕。"
+        }
+    } else {
+        Write-Output "[INFO] ALLOWED_USER_IDS 維持空白（預設拒絕 Web Bot 請求；「即時通話 Live」仍可於本機使用）。"
+    }
+}
+
+# 8. Port & loopback safety check
+$hostAddr = Get-EnvValue ".env" "HOST"
+if ([string]::IsNullOrWhiteSpace($hostAddr)) { $hostAddr = "127.0.0.1" }
 $portStr = Get-EnvValue ".env" "PORT"
 if ([string]::IsNullOrWhiteSpace($portStr)) { $portStr = "3000" }
 $portNum = [int]$portStr
@@ -138,5 +176,12 @@ if ($inUse) {
 }
 
 Write-Output ""
-Write-Output "啟動 Web Voice Bot 伺服器 -> http://localhost:$portNum"
-npm run dev
+Write-Output "[SECURITY] 監聽位址：${hostAddr}:${portNum}（預設 127.0.0.1 僅限本機連線，外網無法存取）"
+if ((Test-Path "dist\index.html") -and (Test-Path ".\node_modules\.bin\tsx.cmd")) {
+    Write-Output "啟動正式版 Web Voice Bot 伺服器（含「即時通話 Live」）-> http://localhost:$portNum"
+    $env:NODE_ENV = "production"
+    & .\node_modules\.bin\tsx.cmd server.ts
+} else {
+    Write-Output "啟動開發版 Web Voice Bot 伺服器 -> http://localhost:$portNum"
+    npm run dev
+}
