@@ -144,22 +144,26 @@ else
 fi
 
 EXISTING_ALLOWLIST="${ALLOWED_USER_IDS:-$(read_env_val ALLOWED_USER_IDS)}"
-if [ -z "$EXISTING_ALLOWLIST" ] && [ -t 0 ]; then
+if [ -z "$EXISTING_ALLOWLIST" ] || printf ',%s,' "$EXISTING_ALLOWLIST" | grep -q ',123456,'; then
   echo ""
-  echo "尚未設定 ALLOWED_USER_IDS（安全預設拒絕所有未知來源）。"
-  echo "請輸入允許使用 Web Bot 的純數字使用者 ID（例如你的 Telegram User ID，或自訂本機專用正整數；直接按 Enter 可略過，維持預設拒絕）："
+  echo "安全必要項目：尚未設定有效的 ALLOWED_USER_IDS（禁止留空或使用範例 ID 123456）。"
+  echo "請輸入允許使用的純數字使用者 ID（例如你的 Telegram User ID，或自訂本機專用正整數；多人以逗號分隔）："
   read -rp "ALLOWED_USER_IDS: " INPUT_IDS
   INPUT_IDS="$(printf '%s' "$INPUT_IDS" | tr -d ' \r\n')"
-  if [ -n "$INPUT_IDS" ]; then
-    if printf '%s' "$INPUT_IDS" | grep -qE '^[1-9][0-9]*(,[1-9][0-9]*)*$'; then
-      write_env_val "ALLOWED_USER_IDS" "$INPUT_IDS"
-      echo "[OK] 已將白名單寫入本機 .env（權限 600）"
-    else
-      echo "警告：格式必須為正整數（多人以逗號分隔），本次略過，維持預設拒絕。" >&2
-    fi
-  else
-    echo "[INFO] ALLOWED_USER_IDS 維持空白（預設拒絕 Web Bot 請求；「即時通話 Live」仍可於本機使用）。"
+  if [ -z "$INPUT_IDS" ] || ! printf '%s' "$INPUT_IDS" | grep -qE '^[1-9][0-9]*(,[1-9][0-9]*)*$' || printf ',%s,' "$INPUT_IDS" | grep -q ',123456,'; then
+    echo "錯誤：ALLOWED_USER_IDS 必須為有效正整數（不可留空、不可為 123456）。安全驗證未通過，拒絕啟動。" >&2
+    exit 1
   fi
+  write_env_val "ALLOWED_USER_IDS" "$INPUT_IDS"
+  echo "[OK] 已將白名單寫入本機 .env（權限 600）"
+fi
+
+# 7b. Mandatory security gate check before starting server (fail-closed)
+echo ""
+echo "=== 執行啟動前強制安全驗證 (node scripts/doctor.mjs) ==="
+if ! node scripts/doctor.mjs; then
+  echo "錯誤：必要安全驗證未通過，系統已中止啟動。請依上方提示修正後重試。" >&2
+  exit 1
 fi
 
 # 8. Adaptive Resource Detection (<= 1 GB RAM -> 1C/1G Single Telegram Bot; > 1 GB -> Unified High-Concurrency Single Website)

@@ -17,6 +17,7 @@ import { BotLiveConsole } from './components/BotLiveConsole';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FileInspector } from './components/FileInspector';
 import { FileTree } from './components/FileTree';
+import { SecurityGatePanel, type SecurityGateStatus } from './components/SecurityGatePanel';
 import { TopBar, type WorkspaceTab } from './components/TopBar';
 
 const LiveVoicePanel = lazy(() =>
@@ -161,6 +162,27 @@ function saveHistory(entries: FetchHistoryEntry[]): void {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('live');
+  const [securityGate, setSecurityGate] = useState<SecurityGateStatus | null>(null);
+  const [checkingSecurityGate, setCheckingSecurityGate] = useState(false);
+
+  const checkSecurityGate = useCallback(async () => {
+    setCheckingSecurityGate(true);
+    try {
+      const res = await fetch('/api/security/gate', { cache: 'no-store' });
+      if (res.ok) {
+        const data = (await res.json()) as SecurityGateStatus;
+        setSecurityGate(data);
+      }
+    } catch {
+      // Backend will still enforce HTTP 403 on protected endpoints if unreachable or misconfigured
+    } finally {
+      setCheckingSecurityGate(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void checkSecurityGate();
+  }, [checkSecurityGate]);
   const [urlInput, setUrlInput] = useState('');
   const [loadingRepo, setLoadingRepo] = useState(false);
   const [loadingStage, setLoadingStage] = useState('');
@@ -575,14 +597,30 @@ export default function App() {
           {/* LIVE BOT SANDBOX & ADMIN TAB */}
           {activeTab === 'live' && (
             <ErrorBoundary key="live" sectionLabel="Web Voice Bot 介面">
-              <BotLiveConsole />
+              {securityGate && !securityGate.passed ? (
+                <SecurityGatePanel
+                  status={securityGate}
+                  checking={checkingSecurityGate}
+                  onRecheck={() => void checkSecurityGate()}
+                />
+              ) : (
+                <BotLiveConsole />
+              )}
             </ErrorBoundary>
           )}
 
           {/* GEMINI LIVE REAL-TIME BIDIRECTIONAL VOICE TAB */}
           {activeTab === 'live-voice' && (
             <ErrorBoundary key="live-voice" sectionLabel="Gemini Live 即時語音通話">
-              <LiveVoicePanel />
+              {securityGate && !securityGate.passed ? (
+                <SecurityGatePanel
+                  status={securityGate}
+                  checking={checkingSecurityGate}
+                  onRecheck={() => void checkSecurityGate()}
+                />
+              ) : (
+                <LiveVoicePanel />
+              )}
             </ErrorBoundary>
           )}
 

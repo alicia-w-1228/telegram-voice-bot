@@ -88,8 +88,8 @@ flowchart LR
 
 前往 [**GitHub Releases 發行頁**](https://github.com/alicia-w-1228/telegram-voice-bot/releases/latest) 下載對應作業系統的壓縮包（皆含預先編譯的 `dist/`、專屬 `INSTALL.md`、`SHA256SUMS.txt` 與 CycloneDX SBOM）：
 
-- **Windows 11 / 10**：下載 `telegram-voice-bot-v2.0.0-windows.zip` 與 `SHA256SUMS.txt` → 在 PowerShell 執行 `Get-FileHash .\telegram-voice-bot-v2.0.0-windows.zip -Algorithm SHA256` 核對雜湊 → 解壓後點兩下 **`Start-Windows.bat`**（或執行 `powershell -NoProfile -ExecutionPolicy Bypass -File .\start-win11.ps1`）。完整步驟：[`docs/release/INSTALL-WINDOWS.md`](docs/release/INSTALL-WINDOWS.md)。
-- **Linux / macOS**：下載 `telegram-voice-bot-v2.0.0-linux.tar.gz` 與 `SHA256SUMS.txt` → 執行 `sha256sum -c SHA256SUMS.txt --ignore-missing` 核對雜湊 → 解壓後執行 `chmod +x ./start-linux.sh && ./start-linux.sh`。完整步驟：[`docs/release/INSTALL-LINUX.md`](docs/release/INSTALL-LINUX.md)。
+- **Windows 11 / 10**：下載 `telegram-voice-bot-v2.1.0-windows.zip` 與 `SHA256SUMS.txt` → 在 PowerShell 執行 `Get-FileHash .\telegram-voice-bot-v2.1.0-windows.zip -Algorithm SHA256` 核對雜湊 → 解壓後點兩下 **`Start-Windows.bat`**（或執行 `powershell -NoProfile -ExecutionPolicy Bypass -File .\start-win11.ps1`）。完整步驟：[`docs/release/INSTALL-WINDOWS.md`](docs/release/INSTALL-WINDOWS.md)。
+- **Linux / macOS**：下載 `telegram-voice-bot-v2.1.0-linux.tar.gz` 與 `SHA256SUMS.txt` → 執行 `sha256sum -c SHA256SUMS.txt --ignore-missing` 核對雜湊 → 解壓後執行 `chmod +x ./start-linux.sh && ./start-linux.sh`。完整步驟：[`docs/release/INSTALL-LINUX.md`](docs/release/INSTALL-LINUX.md)。
 
 ### 方式 2：Docker Compose（免本機環境安裝）
 

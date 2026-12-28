@@ -76,3 +76,37 @@ def test_main_invalid_token_exits_cleanly_without_traceback_and_releases_lock(tm
 
     assert exc_info.value.code == 1
     assert main_mod._LOCK_FD is None
+
+
+def test_preflight_blocks_banned_default_allowlist_id(tmp_path):
+    with (
+        patch.object(main_mod, "TELEGRAM_BOT_TOKEN", "123456:valid-format-token"),
+        patch.object(main_mod, "ZEN_API_KEY", "test-api-key"),
+        patch.object(main_mod, "ALLOWED_USER_IDS", [123456]),
+        patch.object(main_mod, "WHISPER_API_KEY", "test-whisper-key"),
+        patch.object(main_mod, "TMP_DIR", tmp_path / "tmp"),
+        patch.object(main_mod, "LOCK_FILE", str(tmp_path / "state" / "bot.lock")),
+    ):
+        assert main_mod.run_preflight_check() == 1
+
+
+def test_env_security_gate_blocks_world_readable_env(tmp_path):
+    import os
+
+    if os.name != "posix":
+        return
+    fake_main = tmp_path / "main.py"
+    fake_main.write_text("", encoding="utf-8")
+    env_file = tmp_path / ".env"
+    env_file.write_text("ALLOWED_USER_IDS=10001\n", encoding="utf-8")
+    env_file.chmod(0o644)
+
+    with (
+        patch.object(main_mod, "__file__", str(fake_main)),
+        patch.object(main_mod, "ALLOWED_USER_IDS", [10001]),
+    ):
+        errs = main_mod._check_env_security_gate()
+        assert any("chmod 600 .env" in e for e in errs)
+
+        env_file.chmod(0o600)
+        assert main_mod._check_env_security_gate() == []

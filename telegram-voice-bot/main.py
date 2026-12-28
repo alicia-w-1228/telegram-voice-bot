@@ -253,9 +253,31 @@ async def post_stop(application: Application) -> None:
     _release_lock()
 
 
+def _check_env_security_gate() -> list[str]:
+    """Enforce mandatory host security invariants (fail-closed)."""
+    errors: list[str] = []
+    if os.name == "posix":
+        env_path = Path(__file__).resolve().parent / ".env"
+        if env_path.is_file():
+            try:
+                mode = env_path.stat().st_mode
+                if (mode & 0o077) != 0:
+                    octal = f"{mode & 0o777:04o}"
+                    errors.append(
+                        f".env file permissions are too open ({octal}); run 'chmod 600 .env' before starting."
+                    )
+            except OSError:
+                pass
+    if 123456 in ALLOWED_USER_IDS:
+        errors.append(
+            "ALLOWED_USER_IDS contains banned guessable default ID 123456; replace with your real Telegram user ID."
+        )
+    return errors
+
+
 def run_preflight_check() -> int:
     """Validate runtime configuration and system dependencies without polling."""
-    errors: list[str] = []
+    errors: list[str] = _check_env_security_gate()
     warnings: list[str] = []
     bots = load_bot_registry(ACTIVE_DEPLOYMENT_PROFILE)
 
@@ -315,6 +337,12 @@ def main(argv: list[str] | None = None) -> None:
 
     _acquire_lock()
     try:
+        gate_errors = _check_env_security_gate()
+        if gate_errors:
+            for msg in gate_errors:
+                logger.error("Security gate FAILED: %s", msg)
+            sys.exit(1)
+
         bots = load_bot_registry(ACTIVE_DEPLOYMENT_PROFILE)
         if not bots and (
             not TELEGRAM_BOT_TOKEN or TELEGRAM_BOT_TOKEN == "your_token_here"

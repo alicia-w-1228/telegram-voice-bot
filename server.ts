@@ -46,6 +46,7 @@ import {
   GeminiLiveVoiceManager,
   resolveLiveModel,
 } from './server/live/geminiLiveProxy.ts';
+import { evaluateSecurityGate } from './server/securityGate.ts';
 import {
   buildIso27036AuditSnapshot,
   generateProjectSbom,
@@ -1506,6 +1507,30 @@ function enforceBotGuard(
 }
 
 async function createServer() {
+  const configuredHost = process.env.HOST || (isCloudHostedRuntime() ? '0.0.0.0' : '127.0.0.1');
+  const getSecurityGateReport = () =>
+    evaluateSecurityGate({
+      host: configuredHost,
+      rootDir: __dirname,
+    });
+
+  // Mandatory fail-closed startup security gate: refuse to start if host/token/file-permission invariants fail
+  const startupGate = getSecurityGateReport();
+  if (!startupGate.startupPassed) {
+    const startupViolations = startupGate.violations.filter((v) => v.phase === 'startup');
+    logJson('ERROR', 'Startup security gate failed; refusing to start server', {
+      host: configuredHost,
+      violation_ids: startupViolations.map((v) => v.id),
+    });
+    console.error('\n[SECURITY GATE BLOCKED] 系統偵測到未完成的安全必要項目，已拒絕啟動：\n');
+    for (const v of startupViolations) {
+      console.error(`  ✗ [${v.id}] ${v.title}`);
+      console.error(`    原因：${v.reason}`);
+      console.error(`    修正：${v.remediation}\n`);
+    }
+    process.exit(1);
+  }
+
   const app = express();
   app.disable('x-powered-by');
   app.use((_req, res, next) => {
@@ -1516,6 +1541,12 @@ async function createServer() {
     next();
   });
   const startedAtMs = Date.now();
+
+  // Backend-enforced Security Gate inspection endpoint (protected by requireNetworkAuth)
+  app.get('/api/security/gate', requireNetworkAuth, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(getSecurityGateReport());
+  });
 
   // Observability probes & Prometheus metrics (never leak secrets or PII)
   app.get('/health', (_req, res) => {
@@ -2931,6 +2962,29 @@ async function createServer() {
   });
   app.use('/api/bot', botGuardMiddleware);
 
+  // Runtime backend security gate: blocks AI chat, voice uploads, and Live Voice unless all mandatory invariants pass
+  const requireSecurityGate: express.RequestHandler = (req, res, next) => {
+    const report = getSecurityGateReport();
+    if (report.passed) {
+      next();
+      return;
+    }
+    logJson('WARN', 'Backend security gate blocked protected AI/voice request', {
+      path: req.originalUrl,
+      violation_ids: report.violations.map((v) => v.id),
+    });
+    res.status(403).json({
+      ok: false,
+      securityGateBlocked: true,
+      error: '系統安全驗證未通過，後端已禁止執行此操作。請完成必要安全設定後重試。',
+      violations: report.violations,
+    });
+  };
+  app.use(
+    ['/api/bot/chat', '/api/bot/voice', '/api/bot/voice-stream', '/api/bot/live-ticket'],
+    requireSecurityGate
+  );
+
   const liveVoiceManager = new GeminiLiveVoiceManager({
     getGeminiApiKey: () => {
       const check = inspectGeminiKeyConfig();
@@ -2944,6 +2998,15 @@ async function createServer() {
       const sanitizedText = sanitizeUserInput(raw);
       const verdict = detectPromptInjection(sanitizedText);
       return { blocked: verdict.blocked, sanitizedText };
+    },
+    checkSecurityGate: () => {
+      const report = getSecurityGateReport();
+      return {
+        passed: report.passed,
+        message: report.passed
+          ? undefined
+          : `Security gate blocked (${report.violations.map((v) => v.id).join(', ')})`,
+      };
     },
     log: logJson,
     maskIp: maskClientIp,
@@ -3701,20 +3764,12 @@ async function createServer() {
   }
 
   const port = Number(process.env.PORT || 3000);
-  const host = process.env.HOST || (isCloudHostedRuntime() ? '0.0.0.0' : '127.0.0.1');
-  const loopbackHosts = new Set(['127.0.0.1', '::1', 'localhost']);
-  if (!loopbackHosts.has(host) && !(process.env.WEB_API_TOKEN || '').trim()) {
-    logJson(
-      'ERROR',
-      'Listening on a non-loopback address without WEB_API_TOKEN: every API route except /health and /ready will reject remote requests (403). Set WEB_API_TOKEN to enable remote access.',
-      { host, port }
-    );
-  }
+  const host = configuredHost;
   const httpServer = app.listen(port, host, () => {
     logJson('INFO', `Server listening on http://${host}:${port}`, {
       host,
       port,
-      endpoints: ['/health', '/ready', '/metrics'],
+      endpoints: ['/health', '/ready', '/metrics', '/api/security/gate'],
     });
   });
   // Allow >1-minute voice uploads + STT + TTS pipelines without premature socket resets
