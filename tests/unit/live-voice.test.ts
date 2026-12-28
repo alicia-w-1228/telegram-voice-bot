@@ -30,9 +30,13 @@ class MockUpstreamWebSocket implements UpstreamWebSocketLike {
   readonly sent: string[] = [];
   private readonly listeners = new Map<string, Array<(ev: unknown) => void>>();
 
-  addEventListener(type: string, listener: (ev: unknown) => void): void {
+  addEventListener(type: 'open', listener: () => void): void;
+  addEventListener(type: 'message', listener: (ev: { data: unknown }) => void): void;
+  addEventListener(type: 'close', listener: (ev: { code?: number; reason?: string }) => void): void;
+  addEventListener(type: 'error', listener: (ev: unknown) => void): void;
+  addEventListener(type: string, listener: (...args: never[]) => void): void {
     const list = this.listeners.get(type) ?? [];
-    list.push(listener);
+    list.push(listener as (ev: unknown) => void);
     this.listeners.set(type, list);
   }
 

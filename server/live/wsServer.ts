@@ -41,35 +41,35 @@ export function parseWebSocketProtocols(header: string | string[] | undefined): 
     .filter(Boolean);
 }
 
+const MAX_OUTGOING_WS_FRAME_BYTES = 1024 * 1024;
+
 /**
  * Encode an unmasked server-to-client WebSocket frame (RFC 6455 Section 5.2).
  */
 export function encodeWebSocketFrame(opcode: number, payload: Uint8Array): Buffer {
   const len = payload.byteLength;
-  let headerLen = 2;
-  if (len >= 126 && len <= 0xffff) {
-    headerLen = 4;
-  } else if (len > 0xffff) {
-    headerLen = 10;
+  if (len > MAX_OUTGOING_WS_FRAME_BYTES) {
+    throw new RangeError(`Outgoing WebSocket frame too large (${len} bytes).`);
   }
 
-  const frame = Buffer.allocUnsafe(headerLen + len);
-  frame[0] = 0x80 | (opcode & 0x0f); // FIN=1, RSV=0
-
+  let header: Buffer;
   if (len < 126) {
-    frame[1] = len;
+    header = Buffer.allocUnsafe(2);
+    header[0] = 0x80 | (opcode & 0x0f); // FIN=1, RSV=0
+    header[1] = len;
   } else if (len <= 0xffff) {
-    frame[1] = 126;
-    frame.writeUInt16BE(len, 2);
+    header = Buffer.allocUnsafe(4);
+    header[0] = 0x80 | (opcode & 0x0f);
+    header[1] = 126;
+    header.writeUInt16BE(len, 2);
   } else {
-    frame[1] = 127;
-    frame.writeBigUInt64BE(BigInt(len), 2);
+    header = Buffer.allocUnsafe(10);
+    header[0] = 0x80 | (opcode & 0x0f);
+    header[1] = 127;
+    header.writeBigUInt64BE(BigInt(len), 2);
   }
 
-  if (len > 0) {
-    frame.set(payload, headerLen);
-  }
-  return frame;
+  return len > 0 ? Buffer.concat([header, payload]) : header;
 }
 
 export function rejectUpgrade(
