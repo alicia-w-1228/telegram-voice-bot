@@ -30,7 +30,8 @@ Most open-source Telegram voice bots are fragile single-file scripts that crash 
 | **1 vCPU / 1 GB RAM VPS** | OOM crashes under ffmpeg/audio bursts | Auto-detects Linux `cgroup` v1/v2 & `/proc/meminfo` → locks `-threads 1`, bounded queues & disk-backed audio |
 | **Scaling Up** | Manual rewrite for multiple bots | Auto-scales from **1C/1G single-bot** up to **16-bot fleet** with Weighted Fair Queuing (WFQ) & Redis Lua semaphores |
 | **Voice Latency** | Waits for full LLM reply → slow TTS | **SSE LLM streaming** → incremental $O(n)$ sentence splitting → **parallel TTS** → lossless `-c copy` FFmpeg concat |
-| **Browser Console** | None (Telegram only) | Built-in **Web Voice Console** with zero-copy binary audio streaming, live mic diagnostics & Prometheus dashboard |
+| **Real-Time Live Call** | Push-to-talk only | Native **Gemini Live API (`gemini-live-1`, free-tier friendly)** over full-duplex WebSocket — 16 kHz AudioWorklet PCM ↑ / 24 kHz PCM ↓ with instant **Barge-in** & live bilingual transcripts |
+| **Browser Console** | None (Telegram only) | Built-in **Web Voice Console** & **Live Voice Call** tab with zero-copy binary audio streaming, live mic diagnostics & Prometheus dashboard |
 | **AI & API Security** | Raw prompt pass-through | Shared Python/TS **Prompt Injection Guard** (NFKC + delimiters + secret redaction) + **AES-256-GCM BotGuard** PoW |
 | **Observability** | `print()` debugging | Native **Prometheus `/metrics`**, **W3C TraceContext**, structured JSON logs with secret redaction, `/health` & `/ready` |
 | **Supply Chain** | Unpinned deps | SHA-pinned Actions, `pip --require-hashes`, `npm ci --ignore-scripts`, gitleaks, malicious-package scanner & **CycloneDX SBOM** |

@@ -43,6 +43,10 @@ import {
   verifyHumanChallenge,
 } from './botGuard.js';
 import {
+  GeminiLiveVoiceManager,
+  resolveLiveModel,
+} from './server/live/geminiLiveProxy.ts';
+import {
   buildIso27036AuditSnapshot,
   generateProjectSbom,
   loadIso27036GovernanceArtifact,
@@ -2927,6 +2931,64 @@ async function createServer() {
   });
   app.use('/api/bot', botGuardMiddleware);
 
+  const liveVoiceManager = new GeminiLiveVoiceManager({
+    getGeminiApiKey: () => {
+      const check = inspectGeminiKeyConfig();
+      if (check.state !== 'ready') return null;
+      return (process.env.GEMINI_API_KEY ?? '').trim() || null;
+    },
+    getClientIp: (req) => resolveClientIp(req),
+    systemInstruction: BOT_SYSTEM_INSTRUCTION,
+    sanitizeOutput: sanitizeBotOutput,
+    screenUserText: (raw: string) => {
+      const sanitizedText = sanitizeUserInput(raw);
+      const verdict = detectPromptInjection(sanitizedText);
+      return { blocked: verdict.blocked, sanitizedText };
+    },
+    log: logJson,
+    maskIp: maskClientIp,
+    maxConcurrentSessions: Math.max(
+      1,
+      Math.min(16, Number.parseInt(process.env.GEMINI_LIVE_MAX_SESSIONS || '4', 10) || 4)
+    ),
+  });
+
+  app.get('/api/bot/live-status', (_req, res) => {
+    const keyCheck = inspectGeminiKeyConfig();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      apiKeyReady: keyCheck.state === 'ready',
+      apiKeyState: keyCheck.state,
+      apiKeyHint: keyCheck.hint,
+      model: resolveLiveModel(),
+      activeSessions: liveVoiceManager.activeSessionCount,
+    });
+  });
+
+  app.post('/api/bot/live-ticket', (req, res) => {
+    const ip = getClientIp(req);
+    const rate = checkRateLimit(ip);
+    if (!rate.allowed) {
+      res.setHeader('Retry-After', String(rate.retryAfterSec));
+      res.status(429).json({
+        ok: false,
+        error: `請求過於頻繁，請於 ${rate.retryAfterSec} 秒後再試。`,
+      });
+      return;
+    }
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const requestedVoice = typeof body.voiceName === 'string' ? body.voiceName : undefined;
+    const issued = liveVoiceManager.issueTicket(ip, requestedVoice);
+    res.setHeader('Cache-Control', 'no-store');
+    if (!issued.ok) {
+      res.status(issued.status).json({ ok: false, error: issued.error });
+      return;
+    }
+    res.json(issued);
+  });
+
   app.get('/api/bot/status', async (_req, res) => {
     const keyCheck = inspectGeminiKeyConfig();
     const nodeMajor = Number.parseInt(process.versions.node.split('.')[0], 10);
@@ -3658,12 +3720,14 @@ async function createServer() {
   // Allow >1-minute voice uploads + STT + TTS pipelines without premature socket resets
   httpServer.requestTimeout = 120_000;
   httpServer.keepAliveTimeout = 65_000;
+  liveVoiceManager.attachToServer(httpServer);
 
   let shuttingDown = false;
   const shutdown = (signal: string, exitCode = 0) => {
     if (shuttingDown) return;
     shuttingDown = true;
     clearInterval(historyTimer);
+    liveVoiceManager.closeAllSessions(signal);
     logJson('INFO', `Graceful shutdown initiated (${signal})`, { signal, exit_code: exitCode });
     const forceTimer = setTimeout(() => {
       logJson('WARN', 'Graceful shutdown drain timeout reached; forcing exit', { signal });

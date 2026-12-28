@@ -2,6 +2,7 @@ import { ChristmasPineMark } from './ChristmasAccents';
 
 export type WorkspaceTab =
   | 'live'
+  | 'live-voice'
   | 'resources'
   | 'compliance'
   | 'loadtest'
@@ -23,6 +24,7 @@ export function TopBar({
 }: TopBarProps) {
   const navItems: Array<{ id: WorkspaceTab; label: string }> = [
     { id: 'live', label: 'Web Bot' },
+    { id: 'live-voice', label: '即時通話 Live' },
     { id: 'resources', label: '系統資源' },
     { id: 'compliance', label: 'Compliance' },
     { id: 'loadtest', label: '壓測報告' },
