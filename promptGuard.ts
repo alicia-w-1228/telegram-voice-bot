@@ -38,13 +38,14 @@ export function sanitizeUserInput(raw: string, maxChars = MAX_USER_MESSAGE_CHARS
   return cleaned.slice(0, maxChars);
 }
 
-/** Match already-sanitized text against the shared rules. */
+/** Match already-sanitized text against the shared rules (using NFKC so fullwidth ASCII cannot bypass). */
 function matchInjection(cleaned: string): InjectionCheckResult {
   if (!cleaned) {
     return { blocked: false };
   }
+  const normalized = cleaned.normalize('NFKC');
   for (const rule of INJECTION_RULES) {
-    if (rule.pattern.test(cleaned)) {
+    if (rule.pattern.test(cleaned) || (normalized !== cleaned && rule.pattern.test(normalized))) {
       return {
         blocked: true,
         category: rule.category,
@@ -150,14 +151,17 @@ export function prepareHistoryForModel(
 // Lightweight sliding-window per-IP rate limiter to prevent quota/DoS abuse
 const RATE_WINDOW_MS = 60_000;
 const RATE_MAX_REQUESTS = 20;
+const MAX_IP_BUCKETS = 2000;
 const ipBuckets = new Map<string, number[]>();
+let lastBucketPruneMs = 0;
 
 export function checkRateLimit(clientKey: string): { allowed: boolean; retryAfterSec: number } {
   const now = Date.now();
   const cutoff = now - RATE_WINDOW_MS;
 
-  // Periodic cleanup if map grows
-  if (ipBuckets.size > 500) {
+  // Periodic time-gated cleanup (at most once per 10s) to avoid O(N) scans on every request
+  if (ipBuckets.size > 500 && now - lastBucketPruneMs >= 10_000) {
+    lastBucketPruneMs = now;
     for (const [k, stamps] of ipBuckets.entries()) {
       const fresh = stamps.filter((t) => t > cutoff);
       if (fresh.length === 0) ipBuckets.delete(k);
@@ -165,7 +169,15 @@ export function checkRateLimit(clientKey: string): { allowed: boolean; retryAfte
     }
   }
 
-  const recent = (ipBuckets.get(clientKey) ?? []).filter((t) => t > cutoff);
+  const existing = ipBuckets.get(clientKey);
+  if (existing) {
+    ipBuckets.delete(clientKey); // refresh LRU position
+  } else if (ipBuckets.size >= MAX_IP_BUCKETS) {
+    const oldestKey = ipBuckets.keys().next().value;
+    if (oldestKey !== undefined) ipBuckets.delete(oldestKey);
+  }
+
+  const recent = (existing ?? []).filter((t) => t > cutoff);
   if (recent.length >= RATE_MAX_REQUESTS) {
     const oldest = recent[0] ?? now;
     const retryAfterSec = Math.max(1, Math.ceil((oldest + RATE_WINDOW_MS - now) / 1000));

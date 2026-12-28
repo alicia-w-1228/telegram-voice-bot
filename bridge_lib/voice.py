@@ -45,7 +45,7 @@ def setup_capture_logger(
 
 def clean_text_for_tts(text: str) -> str:
     """Strip markdown formatting symbols so TTS reads replies naturally."""
-    cleaned = re.sub(r"```[\s\(\S\)]*?```", "（程式碼片段已顯示於畫面）", text)
+    cleaned = re.sub(r"```[\s\S]*?```", "（程式碼片段已顯示於畫面）", text)
     cleaned = re.sub(r"`([^`]+)`", r"\1", cleaned)
     cleaned = re.sub(r"\*\*([^*]+)\*\*", r"\1", cleaned)
     cleaned = re.sub(r"\*([^*]+)\*", r"\1", cleaned)
@@ -85,6 +85,17 @@ def _fragments_within_budget(sentences: list[str]) -> list[str]:
     return frags
 
 
+def _collect_tts_chunks(results: list[bytes | BaseException]) -> list[bytes]:
+    """Keep non-empty synthesized chunks; re-raise the first error if every sentence failed."""
+    chunks = [r for r in results if isinstance(r, bytes) and r]
+    if chunks:
+        return chunks
+    for item in results:
+        if isinstance(item, BaseException):
+            raise item
+    return []
+
+
 async def _synthesize_parts(
     sentences: list[str], provider_name: str, voice_name: str, tts_timeout: float
 ) -> list[bytes]:
@@ -105,8 +116,10 @@ async def _synthesize_parts(
                 provider.synthesize(text_frag), timeout=remaining
             )
 
-    results = await asyncio.gather(*(_synth_one(f) for f in frags))
-    return [chunk for chunk in results if chunk]
+    results = await asyncio.gather(
+        *(_synth_one(f) for f in frags), return_exceptions=True
+    )
+    return _collect_tts_chunks(results)
 
 
 async def _concat_parts(
@@ -169,10 +182,8 @@ async def synthesize_voice(
         )
     except Exception as exc:  # noqa: BLE001
         tts_ms = round((time.monotonic() - t_tts) * 1000, 1)
-        tts_note = f"TTS 降級為純文字回覆（{type(exc).__name__}: {exc}）"
-        log.warning(
-            "TTS graceful degradation triggered: %s: %s", type(exc).__name__, exc
-        )
+        tts_note = f"TTS 降級為純文字回覆（{type(exc).__name__}）"
+        log.warning("TTS graceful degradation triggered: %s", type(exc).__name__)
 
     audio_b64 = None
     audio_bytes = 0

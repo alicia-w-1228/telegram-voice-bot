@@ -33,12 +33,19 @@ UNAUTHORIZED_REASON = "Unauthorized. (User ID is not in ALLOWED_USER_IDS)"
 
 def cmd_history(payload: dict) -> dict:
     day_key = current_day_key(payload.get("dayKey"))
-    state = load_state(day_key)
+    # Pure read: never let a client-supplied dayKey trigger global retention eviction across bots.
+    state = load_state(allow_purge=False)
     bot_id = sanitize_bot_id(payload.get("botId", "default"))
     chat_id = str(payload.get("chatId", "123456"))
     storage_key = _storage_chat_key(bot_id, chat_id)
-    history = state["chats"].get(storage_key, [])
-    turns = state["turns"].get(storage_key, [])
+    recorded_day = state["chat_days"].get(storage_key)
+    same_day = not recorded_day or recorded_day == day_key
+    history = state["chats"].get(storage_key, []) if same_day else []
+    turns = [
+        t
+        for t in (state["turns"].get(storage_key, []) if same_day else [])
+        if not t.get("dayKey") or t.get("dayKey") == day_key
+    ]
     return {
         "ok": True,
         "botId": bot_id,
@@ -95,7 +102,8 @@ def _history_pairs(turns: list[dict]) -> list[dict[str, str]]:
 def cmd_sync_history(payload: dict) -> dict:
     """Re-hydrate backend ConversationStore from client same-day turns after container restart."""
     day_key = current_day_key(payload.get("dayKey"))
-    state = load_state(day_key)
+    # Scope mutation strictly to this storage_key; never purge other chats via client dayKey.
+    state = load_state(allow_purge=False)
     bot_id = sanitize_bot_id(payload.get("botId", "default"))
     chat_id = str(payload.get("chatId", "123456"))
     storage_key = _storage_chat_key(bot_id, chat_id)

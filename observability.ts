@@ -120,7 +120,9 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
   [/AIza[0-9A-Za-z_-]{35}/g, '***REDACTED***'],
   [/ghp_[0-9A-Za-z]{36}/g, '***REDACTED***'],
   [/github_pat_[0-9A-Za-z_]{20,}/g, '***REDACTED***'],
+  [/\bsk-[0-9A-Za-z_-]{20,}\b/g, '***REDACTED***'],
   [/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1***REDACTED***'],
+  [/(https?:\/\/[^:\s/]+:)[^@\s/]+@/gi, '$1***REDACTED***@'],
 ];
 
 function redactString(input: string): string {
@@ -131,13 +133,29 @@ function redactString(input: string): string {
   return out;
 }
 
+function redactValue(value: unknown, depth = 0): unknown {
+  if (depth > 6) return '[truncated]';
+  if (typeof value === 'string') return redactString(value);
+  if (Array.isArray(value)) return value.map((item) => redactValue(item, depth + 1));
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = redactValue(v, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
 export function logJson(
   level: 'INFO' | 'WARN' | 'ERROR',
   message: string,
   extra?: Record<string, unknown>
 ): void {
   const ctx = getTraceContext();
+  const safeExtra = extra ? (redactValue(extra) as Record<string, unknown>) : {};
   const entry: Record<string, unknown> = {
+    ...safeExtra,
     timestamp: new Date().toISOString(),
     level,
     service: 'web-voice-bot',
@@ -145,7 +163,6 @@ export function logJson(
     span_id: ctx.spanId,
     req_id: ctx.reqId ?? '-',
     message: redactString(message),
-    ...(extra ?? {}),
   };
   const line = JSON.stringify(entry);
   if (level === 'ERROR') {

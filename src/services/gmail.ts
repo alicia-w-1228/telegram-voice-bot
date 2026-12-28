@@ -29,12 +29,22 @@ function wrapBase64(b64: string, lineLength = 76): string {
   return lines.join('\r\n');
 }
 
+function sanitizeHeaderValue(value: string): string {
+  return String(value ?? '').replace(/[\r\n\0]+/g, ' ').trim();
+}
+
+function sanitizeMimeParam(value: string, fallback: string): string {
+  const cleaned = sanitizeHeaderValue(value).replace(/["\\]/g, '_');
+  return cleaned || fallback;
+}
+
 function encodeMimeHeader(value: string): string {
+  const safe = sanitizeHeaderValue(value);
   // Use RFC 2047 UTF-8 Base64 encoding when non-ASCII characters are present.
-  if (/^[\x20-\x7E]*$/.test(value)) {
-    return value;
+  if (/^[\x20-\x7E]*$/.test(safe)) {
+    return safe;
   }
-  const utf8Bytes = new TextEncoder().encode(value);
+  const utf8Bytes = new TextEncoder().encode(safe);
   return `=?UTF-8?B?${bytesToBase64(utf8Bytes)}?=`;
 }
 
@@ -48,9 +58,13 @@ function bytesToBase64Url(bytes: Uint8Array): string {
 function buildMimeMessage(payload: SendEmailPayload): string {
   const boundary = `repofetch_${Date.now()}_${crypto.randomUUID().replace(/-/g, '')}`;
   const bodyBytes = new TextEncoder().encode(payload.bodyText);
+  const safeTo = sanitizeHeaderValue(payload.to);
+  if (!safeTo || /[\r\n]/.test(payload.to)) {
+    throw new Error('Invalid recipient email header.');
+  }
 
   const parts: string[] = [
-    `To: ${payload.to}`,
+    `To: ${safeTo}`,
     `Subject: ${encodeMimeHeader(payload.subject)}`,
     'MIME-Version: 1.0',
     `Content-Type: multipart/mixed; boundary="${boundary}"`,
@@ -63,12 +77,16 @@ function buildMimeMessage(payload: SendEmailPayload): string {
   ];
 
   for (const att of payload.attachments) {
+    const safeMime = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(att.mimeType.trim())
+      ? att.mimeType.trim()
+      : 'application/octet-stream';
+    const safeFilename = sanitizeMimeParam(att.filename, 'attachment.bin');
     parts.push(
       '',
       `--${boundary}`,
-      `Content-Type: ${att.mimeType}; name="${att.filename}"`,
+      `Content-Type: ${safeMime}; name="${safeFilename}"`,
       'Content-Transfer-Encoding: base64',
-      `Content-Disposition: attachment; filename="${att.filename}"`,
+      `Content-Disposition: attachment; filename="${safeFilename}"`,
       '',
       wrapBase64(bytesToBase64(att.bytes))
     );

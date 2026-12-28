@@ -688,6 +688,12 @@ class WorkerPool:
                                     text=_truncate(full_text),
                                 )
                             except Exception as e:  # noqa: BLE001 - edit is cosmetic
+                                retry_after = getattr(e, "retry_after", None)
+                                if (
+                                    isinstance(retry_after, (int, float))
+                                    and retry_after > 0
+                                ):
+                                    last_edit = now + float(retry_after)
                                 logger.debug(
                                     "edit_message_text during streaming: %s: %s",
                                     type(e).__name__,
@@ -854,14 +860,19 @@ class WorkerPool:
                 text=chunks[0],
             )
         except Exception as e:  # noqa: BLE001 - fall back to a new message
-            logger.debug(
-                "edit_message_text for final text failed: %s: %s", type(e).__name__, e
-            )
-            await task.bot.send_message(
-                chat_id=task.chat_id,
-                text=chunks[0],
-                reply_to_message_id=task.reply_to_message_id,
-            )
+            if "message is not modified" in str(e).lower():
+                logger.debug("Final text already matches streamed message %d", msg_id)
+            else:
+                logger.debug(
+                    "edit_message_text for final text failed: %s: %s",
+                    type(e).__name__,
+                    e,
+                )
+                await task.bot.send_message(
+                    chat_id=task.chat_id,
+                    text=chunks[0],
+                    reply_to_message_id=task.reply_to_message_id,
+                )
         for chunk in chunks[1:]:
             try:
                 await task.bot.send_message(

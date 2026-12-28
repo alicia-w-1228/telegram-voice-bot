@@ -131,13 +131,22 @@ function inspectGeminiKeyConfig(): { state: ApiKeyState; hint: string } {
   };
 }
 
+const geminiClientCache = new Map<string, { apiKey: string; client: GoogleGenAI }>();
+
 function getGeminiClient(apiVersion?: string): GoogleGenAI {
   const check = inspectGeminiKeyConfig();
   if (check.state !== 'ready') {
     throw new Error(check.hint);
   }
   const apiKey = (process.env.GEMINI_API_KEY ?? '').trim();
-  return new GoogleGenAI({
+  const cacheKey = apiVersion ?? 'default';
+  const cached = geminiClientCache.get(cacheKey);
+  if (cached && cached.apiKey === apiKey) return cached.client;
+
+  if (geminiClientCache.size >= 8) {
+    geminiClientCache.clear();
+  }
+  const client = new GoogleGenAI({
     apiKey,
     ...(apiVersion ? { apiVersion } : {}),
     httpOptions: {
@@ -146,6 +155,15 @@ function getGeminiClient(apiVersion?: string): GoogleGenAI {
       },
     },
   });
+  geminiClientCache.set(cacheKey, { apiKey, client });
+  return client;
+}
+
+const MAX_FFMPEG_LOG_BYTES = 512 * 1024;
+
+function appendBounded(current: string, chunk: Buffer, maxBytes: number): string {
+  if (Buffer.byteLength(current, 'utf-8') >= maxBytes) return current;
+  return current + chunk.toString('utf-8');
 }
 
 function runFfmpeg(
@@ -174,10 +192,10 @@ function runFfmpeg(
     }, timeoutMs);
 
     child.stdout.on('data', (c: Buffer) => {
-      stdout += c.toString('utf-8');
+      stdout = appendBounded(stdout, c, MAX_FFMPEG_LOG_BYTES);
     });
     child.stderr.on('data', (c: Buffer) => {
-      stderr += c.toString('utf-8');
+      stderr = appendBounded(stderr, c, MAX_FFMPEG_LOG_BYTES);
     });
     child.on('error', (err) => {
       if (!finished) {
@@ -419,11 +437,17 @@ function runPythonBridge<T>(command: string, payload?: unknown, timeoutMs = 35_0
       reject(new Error(`Python bridge (${command}) timed out after ${timeoutMs}ms`));
     }, timeoutMs);
 
+    const MAX_BRIDGE_STDERR_BYTES = 256 * 1024;
+    const MAX_BRIDGE_STDOUT_BYTES = 32 * 1024 * 1024;
+
     child.stdout.on('data', (chunk: Buffer) => {
-      stdout += chunk.toString('utf-8');
+      stdout = appendBounded(stdout, chunk, MAX_BRIDGE_STDOUT_BYTES);
     });
     child.stderr.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString('utf-8');
+      stderr = appendBounded(stderr, chunk, MAX_BRIDGE_STDERR_BYTES);
+    });
+    child.stdin.on('error', () => {
+      // Child exited before consuming stdin (EPIPE); handled by the 'close' listener.
     });
 
     child.on('error', (err) => {
@@ -1286,8 +1310,13 @@ function getClientIp(req: express.Request): string {
 function timingSafeEqualStr(a: string, b: string): boolean {
   const bufA = Buffer.from(a, 'utf-8');
   const bufB = Buffer.from(b, 'utf-8');
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
+  const len = Math.max(bufA.length, bufB.length, 1);
+  const paddedA = Buffer.alloc(len);
+  const paddedB = Buffer.alloc(len);
+  bufA.copy(paddedA);
+  bufB.copy(paddedB);
+  const bytesEqual = crypto.timingSafeEqual(paddedA, paddedB);
+  return bytesEqual && bufA.length === bufB.length;
 }
 
 function isLoopbackAddress(remoteAddress: string | undefined): boolean {
@@ -1323,7 +1352,9 @@ function isCloudHostedRuntime(): boolean {
   );
 }
 
+const MAX_WEB_RATE_LIMIT_KEYS = 2000;
 const _webRateLimit = new Map<string, number>();
+let _lastWebRatePruneMs = 0;
 
 /**
  * Network-level access control shared by every non-public route:
@@ -1377,10 +1408,17 @@ function requireApiGuard(
       res.status(429).json({ error: 'Too many requests, please wait.' });
       return;
     }
-    if (_webRateLimit.size > 2000) {
+    if (_webRateLimit.size > 1000 && now - _lastWebRatePruneMs >= 10_000) {
+      _lastWebRatePruneMs = now;
       for (const [k, ts] of _webRateLimit.entries()) {
         if (now - ts > 60_000) _webRateLimit.delete(k);
       }
+    }
+    if (_webRateLimit.has(key)) {
+      _webRateLimit.delete(key);
+    } else if (_webRateLimit.size >= MAX_WEB_RATE_LIMIT_KEYS) {
+      const oldestKey = _webRateLimit.keys().next().value;
+      if (oldestKey !== undefined) _webRateLimit.delete(oldestKey);
     }
     _webRateLimit.set(key, now);
   }
@@ -1465,6 +1503,14 @@ function enforceBotGuard(
 
 async function createServer() {
   const app = express();
+  app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Permissions-Policy', 'camera=(), geolocation=()');
+    next();
+  });
   const startedAtMs = Date.now();
 
   // Observability probes & Prometheus metrics (never leak secrets or PII)
@@ -1948,27 +1994,45 @@ async function createServer() {
   }
 
   app.get('/api/observability/live', async (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const snapshot = await buildLiveObservabilitySnapshot(false);
-    res.status(200).json(snapshot);
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const snapshot = await buildLiveObservabilitySnapshot(false);
+      res.status(200).json(snapshot);
+    } catch (err) {
+      logJson('ERROR', 'Failed to build live observability snapshot', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'Failed to collect observability snapshot.' });
+      }
+    }
   });
 
   app.post('/api/observability/probe', async (_req, res) => {
     const started = performance.now();
-    await withSpan('observability.live_probe', { trigger: 'manual_ui' }, async () => {
-      serverMetrics.queueDepth.inc();
-      try {
-        await probeRedisHealth(true);
-        await getCachedBridgeReadiness();
-      } finally {
-        serverMetrics.queueDepth.dec();
+    try {
+      await withSpan('observability.live_probe', { trigger: 'manual_ui' }, async () => {
+        serverMetrics.queueDepth.inc();
+        try {
+          await probeRedisHealth(true);
+          await getCachedBridgeReadiness();
+        } finally {
+          serverMetrics.queueDepth.dec();
+        }
+      });
+      serverMetrics.requestDurationSeconds.observe((performance.now() - started) / 1000);
+      recordHistorySample();
+      res.setHeader('Cache-Control', 'no-store');
+      const snapshot = await buildLiveObservabilitySnapshot(false);
+      res.status(200).json(snapshot);
+    } catch (err) {
+      logJson('ERROR', 'Observability live probe failed', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'Observability probe failed.' });
       }
-    });
-    serverMetrics.requestDurationSeconds.observe((performance.now() - started) / 1000);
-    recordHistorySample();
-    res.setHeader('Cache-Control', 'no-store');
-    const snapshot = await buildLiveObservabilitySnapshot(false);
-    res.status(200).json(snapshot);
+    }
   });
 
   interface HealthCheckCommand {
@@ -2621,7 +2685,7 @@ async function createServer() {
 
   function savePersistedVoiceDiagnostics(reports: StoredVoiceDiagnosticReport[]): void {
     try {
-      const tmpPath = `${VOICE_DIAG_STORE_PATH}.${process.pid}.tmp`;
+      const tmpPath = `${VOICE_DIAG_STORE_PATH}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
       // eslint-disable-next-line security/detect-non-literal-fs-filename -- VOICE_DIAG_STORE_PATH comes from operator env/OS state dir, never from request data
       fs.writeFileSync(tmpPath, JSON.stringify(reports.slice(0, MAX_VOICE_DIAG_REPORTS), null, 2), 'utf-8');
       // eslint-disable-next-line security/detect-non-literal-fs-filename -- VOICE_DIAG_STORE_PATH comes from operator env/OS state dir, never from request data
@@ -2747,7 +2811,14 @@ async function createServer() {
     });
   });
 
-  app.delete('/api/observability/voice-diagnostics', (_req, res) => {
+  app.delete('/api/observability/voice-diagnostics', (req, res) => {
+    const rate = checkRateLimit(getClientIp(req));
+    if (!rate.allowed) {
+      res.status(429).json({
+        error: `請求過於頻繁，請於 ${rate.retryAfterSec} 秒後再試。`,
+      });
+      return;
+    }
     recentVoiceDiagnostics.length = 0;
     savePersistedVoiceDiagnostics(recentVoiceDiagnostics);
     res.setHeader('Cache-Control', 'no-store');
@@ -2802,7 +2873,9 @@ async function createServer() {
   });
 
   app.use('/api/bot', requireApiGuard);
-  app.use(express.json({ limit: '25mb' }));
+  // Scope the 25 MB JSON payload cap exclusively to base64 voice uploads; keep all other JSON routes tight (256 KB).
+  app.use('/api/bot/voice', express.json({ limit: '25mb' }));
+  app.use(express.json({ limit: '256kb' }));
   app.use(
     (
       err: Error & { type?: string; status?: number },
@@ -3188,16 +3261,11 @@ async function createServer() {
 
     // 2. Single-pass transcode to compact 16kHz mono 32kbps MP3 (or WAV fallback),
     //    throttled by adaptive host FFmpeg concurrency semaphore to support multi-bot voice bursts safely.
+    //    (ffmpegQueueLength gauge is incremented/decremented inside normalizeAudioBufferToWav.)
     const tFfmpeg = Date.now();
-    serverMetrics.ffmpegQueueLength.inc();
-    let normalized;
-    try {
-      normalized = await nodeFfmpegSemaphore.run(() =>
-        normalizeAudioBufferToWav(rawBuf, mimeType)
-      );
-    } finally {
-      serverMetrics.ffmpegQueueLength.dec();
-    }
+    const normalized = await nodeFfmpegSemaphore.run(() =>
+      normalizeAudioBufferToWav(rawBuf, mimeType)
+    );
     const normalizeMs = Date.now() - tFfmpeg;
 
     logJson('INFO', 'Voice audio normalized', {
@@ -3590,17 +3658,39 @@ async function createServer() {
   // Allow >1-minute voice uploads + STT + TTS pipelines without premature socket resets
   httpServer.requestTimeout = 120_000;
   httpServer.keepAliveTimeout = 65_000;
+
+  let shuttingDown = false;
+  const shutdown = (signal: string, exitCode = 0) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    clearInterval(historyTimer);
+    logJson('INFO', `Graceful shutdown initiated (${signal})`, { signal, exit_code: exitCode });
+    const forceTimer = setTimeout(() => {
+      logJson('WARN', 'Graceful shutdown drain timeout reached; forcing exit', { signal });
+      process.exit(exitCode || 1);
+    }, 10_000);
+    if (typeof forceTimer.unref === 'function') {
+      forceTimer.unref();
+    }
+    httpServer.close(() => {
+      clearTimeout(forceTimer);
+      process.exit(exitCode);
+    });
+  };
+
+  process.once('SIGTERM', () => shutdown('SIGTERM', 0));
+  process.once('SIGINT', () => shutdown('SIGINT', 0));
+  process.once('uncaughtException', (err) => {
+    logJson('ERROR', 'Fatal uncaught exception; draining and exiting', {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    shutdown('uncaughtException', 1);
+  });
 }
 
 process.on('unhandledRejection', (reason) => {
-  logJson('ERROR', 'Unhandled promise rejection caught (process preserved)', {
+  logJson('ERROR', 'Unhandled promise rejection caught', {
     error: reason instanceof Error ? reason.message : String(reason),
-  });
-});
-
-process.on('uncaughtException', (err) => {
-  logJson('ERROR', 'Uncaught exception caught (process preserved)', {
-    error: err instanceof Error ? err.message : String(err),
   });
 });
 

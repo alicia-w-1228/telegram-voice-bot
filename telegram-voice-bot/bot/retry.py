@@ -8,6 +8,7 @@ back-off cannot stall the single worker.
 
 import asyncio
 import logging
+import random
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -19,6 +20,12 @@ logger = logging.getLogger(__name__)
 MAX_RETRIES = 2
 MAX_RETRY_WAIT = 10.0
 RETRY_STATUS = frozenset({429, 500, 502, 503, 504})
+
+
+def _backoff_with_jitter(attempt: int) -> float:
+    """Equal jitter over exponential backoff (0.5 * 2**attempt .. 2**attempt) to prevent thundering herds."""
+    cap = float(2**attempt)
+    return cap * (0.5 + 0.5 * random.random())
 
 
 def retry_after_seconds(resp: httpx.Response) -> float | None:
@@ -77,7 +84,7 @@ async def request_with_retry(
                     type(exc).__name__,
                 )
                 raise
-            delay = float(2**attempt)
+            delay = _backoff_with_jitter(attempt)
             if delay > MAX_RETRY_WAIT:
                 logger.warning(
                     "%s failed after %d retries due to %s (cap %.0fs)",
@@ -100,7 +107,7 @@ async def request_with_retry(
             return resp
 
         hinted = retry_after_seconds(resp)
-        delay = hinted if hinted is not None else float(2**attempt)
+        delay = hinted if hinted is not None else _backoff_with_jitter(attempt)
         if delay > MAX_RETRY_WAIT:
             logger.warning(
                 "%s returned %d with Retry-After %.0fs (cap %.0fs); not retrying",
