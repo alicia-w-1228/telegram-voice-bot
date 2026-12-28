@@ -7,32 +7,36 @@
 ## 資料夾結構
 
 ```text
-web-voice-bot-complete/
-├── .github/                # GitHub Actions CI（已指向 telegram-voice-bot/）
+telegram-voice-bot/
+├── .github/                # GitHub Actions CI、CodeQL、無狀態 AI PR Review
+├── Dockerfile              # Web 控制台多階段非 root 容器映像檔
+├── docker-compose.yml      # 一鍵啟動 Web + Redis（含 --profile telegram）
 ├── package.json            # Node.js / Vite / Express（跨平台 clean 指令）
-├── server.ts               # Express + Gemini STT/AI + ffmpeg（支援 .env 自訂 GEMINI_MODEL）
+├── server.ts               # Express + Gemini STT/AI/TTS + ffmpeg
+├── server/live/            # 零相依 RFC 6455 WebSocket 與 Gemini Live 即時語音代理
 ├── bot_bridge.py           # 跨平台 Python 核心橋接（UTF-8 / Windows+Linux）
 ├── .env.example            # 環境變數範本（零真實金鑰）
 ├── start-win11.ps1         # Windows 11 一鍵啟動腳本
 ├── start-linux.sh          # Linux / macOS 一鍵啟動腳本
-├── src/                    # Web Voice Bot 網頁前端（內建 Windows / Linux 執行環境切換）
-└── telegram-voice-bot/     # Python 核心與 136 項自動化測試
+├── docs/                   # 安全設計、開發規範、測試覆蓋矩陣與部署前檢查清單
+├── src/                    # Web Voice Bot 網頁前端（含「即時通話 Live」等 7 個分頁）
+└── telegram-voice-bot/     # Python 核心與 387 項自動化測試（根目錄另有 109 項 Node 測試）
 ```
 
 ---
 
 ## 方式 A：Windows 11 執行步驟（PowerShell）
 
-1. 安裝必備工具：Node.js 20+、Python 3.11+（勾選 Add to PATH），以及 ffmpeg：
+1. 安裝必備工具：Node.js 22+、Python 3.11+（勾選 Add to PATH），以及 ffmpeg：
    ```powershell
    winget install Gyan.FFmpeg
    ```
    （安裝後請重開一個新的 PowerShell 視窗）
-2. 進到解壓縮後的 `web-voice-bot-complete` 資料夾，執行一鍵啟動腳本：
+2. 進到專案資料夾，執行一鍵啟動腳本：
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\start-win11.ps1
    ```
-3. 首次執行會自動建立 `.env` 並開啟記事本，填入你的 `GEMINI_API_KEY` 存檔後再跑一次即可。
+3. 首次執行會自動以**隱藏輸入**引導設定 `.env` 中的 `GEMINI_API_KEY`，完成後即可啟動。
 4. 瀏覽器開啟 **http://localhost:3000**。
 
 ---
@@ -43,16 +47,16 @@ web-voice-bot-complete/
    ```bash
    sudo apt update && sudo apt install -y ffmpeg python3-venv
    ```
-2. 進到解壓縮後的 `web-voice-bot-complete` 資料夾，執行一鍵啟動腳本：
+2. 進到專案資料夾，執行一鍵啟動腳本：
    ```bash
    chmod +x ./start-linux.sh && ./start-linux.sh
    ```
-3. 首次執行會自動建立 `.env`，編輯填入 `GEMINI_API_KEY` 後再執行 `./start-linux.sh`。
-4. 本機瀏覽器開啟 **http://localhost:3000**（若部署於遠端 Linux IP，請掛載 HTTPS 以啟用麥克風權限）。
+3. 首次執行會自動建立 `.env`（並設權限為 `chmod 600`），依提示輸入 `GEMINI_API_KEY` 即可啟動。
+4. 本機瀏覽器開啟 **http://localhost:3000**（若部署於遠端 Linux IP，請設定 `WEB_API_TOKEN` 並掛載 HTTPS 以啟用麥克風權限）。
 
 ## 🛠️ 開發環境與資安防護一鍵建置（DeveloperSetting）
 
-專案內建跨平台自動化配置腳本，可一鍵安裝 **Gitleaks**、**Node.js v24 LTS**、**SonarQube for IDE**，並自動掛載 **Git Pre-commit Hook** 防止敏感資料外洩。
+專案內建跨平台自動化配置腳本，可一鍵安裝 **Gitleaks**、**Node.js LTS**、**SonarQube for IDE**，並自動掛載 **Git Pre-commit Hook** 防止敏感資料外洩。
 
 > 安全說明：腳本不會執行任何未驗證的遠端程式。Linux 會下載**固定版本**的 Gitleaks 並驗證 SHA-256（可用環境變數 `GITLEAKS_SHA256` 提供你自己取得的雜湊，驗證更嚴格）；macOS 需**先自行安裝 Homebrew**（https://brew.sh）；Windows 的 SonarQube for IDE 需從 Visual Studio 擴充功能管理員**手動安裝**。
 
@@ -72,9 +76,9 @@ web-voice-bot-complete/
 
 ### 2. 執行前完整性驗證（SHA-256）
 執行腳本前，建議先計算本機檔案的 SHA-256 指紋並核對是否與下列基準一致：
-* `setup-dev-win10orabove-visualstudio.ps1`：`<貼上對應的 64 位元 Hash>`
-* `setup-dev-linux.sh`：`<貼上對應的 64 位元 Hash>`
-* `setup-dev-mac.sh`：`<貼上對應的 64 位元 Hash>`
+* `setup-dev-win10orabove-visualstudio.ps1`：`4695255a5384df31f31ce775df5b002b904d6d430d835b365b5d7bff548289e5`
+* `setup-dev-linux.sh`：`bd8f67ab2ffd84100e9d5ed8a94cb6e7593fd6aeceda0b6436a055364ecc1895`
+* `setup-dev-mac.sh`：`d77a7389269acba90dbdbd1871402d5442029d523c1cb35f7645625938b9b048`
 
 驗證指令：
 * **Windows**：`Get-FileHash .\DeveloperSetting\* -Algorithm SHA256 | Format-List`
