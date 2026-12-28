@@ -1,6 +1,7 @@
 import json
 import logging
 import re
+import unicodedata
 from pathlib import Path
 
 import httpx
@@ -77,8 +78,9 @@ def _as_text(value: object) -> str:
 
 
 def sanitize_user_text(text: str, max_len: int = MAX_TEXT_LEN) -> str:
-    """Strip invisible/control smuggling characters and enforce length cap."""
-    cleaned = _INVISIBLE_CHARS_RE.sub("", _as_text(text))
+    """Normalize NFKC, strip invisible/control smuggling characters, and enforce length cap."""
+    normalized = unicodedata.normalize("NFKC", _as_text(text))
+    cleaned = _INVISIBLE_CHARS_RE.sub("", normalized)
     cleaned = _CONTROL_CHARS_RE.sub("", cleaned).strip()
     return cleaned[:max_len]
 

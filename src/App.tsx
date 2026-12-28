@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Archive,
@@ -14,14 +14,23 @@ import {
 } from 'lucide-react';
 import { ApiTokenPrompt } from './components/ApiTokenPrompt';
 import { BotLiveConsole } from './components/BotLiveConsole';
-import { CompliancePanel } from './components/CompliancePanel';
-import { EmailDeliveryPanel } from './components/EmailDeliveryPanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FileInspector } from './components/FileInspector';
 import { FileTree } from './components/FileTree';
-import { LoadTestReportPanel } from './components/LoadTestReportPanel';
-import { SystemResourcesPanel } from './components/SystemResourcesPanel';
 import { TopBar, type WorkspaceTab } from './components/TopBar';
+
+const SystemResourcesPanel = lazy(() =>
+  import('./components/SystemResourcesPanel').then((m) => ({ default: m.SystemResourcesPanel }))
+);
+const CompliancePanel = lazy(() =>
+  import('./components/CompliancePanel').then((m) => ({ default: m.CompliancePanel }))
+);
+const LoadTestReportPanel = lazy(() =>
+  import('./components/LoadTestReportPanel').then((m) => ({ default: m.LoadTestReportPanel }))
+);
+const EmailDeliveryPanel = lazy(() =>
+  import('./components/EmailDeliveryPanel').then((m) => ({ default: m.EmailDeliveryPanel }))
+);
 import {
   downloadFilesAsZip,
   downloadSingleFile,
@@ -552,32 +561,49 @@ export default function App() {
       />
 
       <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-        {/* LIVE BOT SANDBOX & ADMIN TAB */}
-        {activeTab === 'live' && (
-          <ErrorBoundary sectionLabel="Web Voice Bot 介面">
-            <BotLiveConsole />
-          </ErrorBoundary>
-        )}
+        <Suspense
+          fallback={
+            <div className="flex items-center justify-center py-16 text-sm text-slate-400 gap-2">
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              <span>Loading workspace module…</span>
+            </div>
+          }
+        >
+          {/* LIVE BOT SANDBOX & ADMIN TAB */}
+          {activeTab === 'live' && (
+            <ErrorBoundary key="live" sectionLabel="Web Voice Bot 介面">
+              <BotLiveConsole />
+            </ErrorBoundary>
+          )}
 
-        {/* LIVE SYSTEM RESOURCES & PROMETHEUS TELEMETRY TAB */}
-        {activeTab === 'resources' && (
-          <ErrorBoundary sectionLabel="系統資源監控面板">
-            <SystemResourcesPanel onOpenWebBot={() => setActiveTab('live')} />
-          </ErrorBoundary>
-        )}
+          {/* LIVE SYSTEM RESOURCES & PROMETHEUS TELEMETRY TAB */}
+          {activeTab === 'resources' && (
+            <ErrorBoundary key="resources" sectionLabel="系統資源監控面板">
+              <SystemResourcesPanel onOpenWebBot={() => setActiveTab('live')} />
+            </ErrorBoundary>
+          )}
 
-        {/* COMPLIANCE (ISO/IEC 27036 ARTIFACT GOVERNANCE & SUPPLY CHAIN SECURITY) TAB */}
-        {activeTab === 'compliance' && (
-          <ErrorBoundary sectionLabel="Compliance (ISO/IEC 27036)">
-            <CompliancePanel />
-          </ErrorBoundary>
-        )}
+          {/* COMPLIANCE (ISO/IEC 27036 ARTIFACT GOVERNANCE & SUPPLY CHAIN SECURITY) TAB */}
+          {activeTab === 'compliance' && (
+            <ErrorBoundary key="compliance" sectionLabel="Compliance (ISO/IEC 27036)">
+              <CompliancePanel />
+            </ErrorBoundary>
+          )}
 
-        {/* LOAD TEST REPORT TAB */}
-        {activeTab === 'loadtest' && <LoadTestReportPanel />}
+          {/* LOAD TEST REPORT TAB */}
+          {activeTab === 'loadtest' && (
+            <ErrorBoundary key="loadtest" sectionLabel="壓測報告面板">
+              <LoadTestReportPanel />
+            </ErrorBoundary>
+          )}
 
-        {/* EMAIL DELIVERY TAB */}
-        {activeTab === 'delivery' && <EmailDeliveryPanel />}
+          {/* EMAIL DELIVERY TAB */}
+          {activeTab === 'delivery' && (
+            <ErrorBoundary key="delivery" sectionLabel="Email / ZIP 匯出面板">
+              <EmailDeliveryPanel />
+            </ErrorBoundary>
+          )}
+        </Suspense>
 
         {/* EXPLORER TAB */}
         {activeTab === 'explorer' && (

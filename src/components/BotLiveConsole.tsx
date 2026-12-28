@@ -730,6 +730,21 @@ export function BotLiveConsole() {
   useEffect(() => {
     const objectUrls = createdObjectUrlsRef.current;
     return () => {
+      cancelRecordingRef.current = true;
+      const recorder = mediaRecorderRef.current;
+      if (recorder) {
+        recorder.ondataavailable = null;
+        recorder.onstop = null;
+        recorder.onerror = null;
+        try {
+          if (recorder.state !== 'inactive') {
+            recorder.stop();
+          }
+        } catch {
+          // ignore stop errors during unmount teardown
+        }
+        mediaRecorderRef.current = null;
+      }
       cleanupRecordingResources();
       activeRequestAbortRef.current?.abort();
       if (playingAudioRef.current) {
@@ -3471,23 +3486,25 @@ export function BotLiveConsole() {
           </table>
         </div>
       </section>
-      <VoiceDiagnosticsModal
-        open={showDiagModal}
-        onClose={() => setShowDiagModal(false)}
-        activeSession={activeDiagSession}
-        history={diagHistory}
-        isRecording={isRecording}
-        syncing={diagSyncing}
-        lastSyncedAt={diagLastSyncedAt}
-        onSyncServerHistory={syncDiagHistoryFromServer}
-        onClearHistory={() => {
-          VoiceAudioDiagnosticLogger.clearHistory();
-          void VoiceAudioDiagnosticLogger.clearServerHistory();
-          setDiagHistory([]);
-          if (!isRecording) setActiveDiagSession(null);
-          setRecoveredCrashSession(null);
-        }}
-      />
+      {showDiagModal && (
+        <VoiceDiagnosticsModal
+          open={showDiagModal}
+          onClose={() => setShowDiagModal(false)}
+          activeSession={activeDiagSession}
+          history={diagHistory}
+          isRecording={isRecording}
+          syncing={diagSyncing}
+          lastSyncedAt={diagLastSyncedAt}
+          onSyncServerHistory={syncDiagHistoryFromServer}
+          onClearHistory={() => {
+            VoiceAudioDiagnosticLogger.clearHistory();
+            void VoiceAudioDiagnosticLogger.clearServerHistory();
+            setDiagHistory([]);
+            if (!isRecording) setActiveDiagSession(null);
+            setRecoveredCrashSession(null);
+          }}
+        />
+      )}
     </div>
   );
 }

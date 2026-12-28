@@ -150,11 +150,11 @@ def _purge_stale_chats(
     chat_days: dict[str, str],
     today_key: str,
 ) -> bool:
-    """Drop chats whose recorded day is not today."""
+    """Drop chats whose recorded day is strictly older than today."""
     stale_chat_ids = [
         cid
         for cid in set(list(chats.keys()) + list(turns_map.keys()))
-        if chat_days.get(cid) and chat_days.get(cid) != today_key
+        if chat_days.get(cid) and chat_days.get(cid, "") < today_key
     ]
     for cid in stale_chat_ids:
         chats.pop(cid, None)
@@ -206,7 +206,7 @@ def _enforce_daily_retention(state: dict, today_key: str) -> bool:
     return purged or capped or pruned
 
 
-def load_state(day_key: str | None = None) -> dict:
+def load_state(day_key: str | None = None, *, allow_purge: bool = True) -> dict:
     today = current_day_key(day_key)
     with _state_lock():
         if STATE_FILE.exists():
@@ -228,11 +228,11 @@ def load_state(day_key: str | None = None) -> dict:
                     "chat_days": data.get("chat_days", {}),
                     "req_counter": int(data.get("req_counter", 1000)),
                 }
-                if _enforce_daily_retention(state, today):
+                if allow_purge and _enforce_daily_retention(state, today):
                     _write_state_atomic(state)
                 return state
             except Exception:
-                logger.debug(
+                logger.warning(
                     "Failed to load state file %s; initializing fresh state",
                     STATE_FILE,
                     exc_info=True,
@@ -252,14 +252,19 @@ def _write_state_atomic(state: dict) -> None:
     """Write JSON atomically (temp sibling + fsync + os.replace) so restarts never corrupt state."""
     STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
     serialized = json.dumps(state, ensure_ascii=False, indent=2)
-    tmp_path = STATE_FILE.with_name(f".{STATE_FILE.name}.{os.getpid()}.tmp")
+    nonce = os.urandom(4).hex()
+    tmp_path = STATE_FILE.with_name(f".{STATE_FILE.name}.{os.getpid()}.{nonce}.tmp")
     # 0o600 from creation: the state holds the allowlist and chat history, so never rely on umask.
-    fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.write(serialized)
-        fh.flush()
-        os.fsync(fh.fileno())
-    os.replace(tmp_path, STATE_FILE)
+    try:
+        fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(serialized)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, STATE_FILE)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
 
 def save_state(state: dict) -> None:
