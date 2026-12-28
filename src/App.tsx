@@ -19,6 +19,9 @@ import { FileInspector } from './components/FileInspector';
 import { FileTree } from './components/FileTree';
 import { TopBar, type WorkspaceTab } from './components/TopBar';
 
+const LiveVoicePanel = lazy(() =>
+  import('./components/LiveVoicePanel').then((m) => ({ default: m.LiveVoicePanel }))
+);
 const SystemResourcesPanel = lazy(() =>
   import('./components/SystemResourcesPanel').then((m) => ({ default: m.SystemResourcesPanel }))
 );
@@ -573,6 +576,13 @@ export default function App() {
           {activeTab === 'live' && (
             <ErrorBoundary key="live" sectionLabel="Web Voice Bot 介面">
               <BotLiveConsole />
+            </ErrorBoundary>
+          )}
+
+          {/* GEMINI LIVE REAL-TIME BIDIRECTIONAL VOICE TAB */}
+          {activeTab === 'live-voice' && (
+            <ErrorBoundary key="live-voice" sectionLabel="Gemini Live 即時語音通話">
+              <LiveVoicePanel />
             </ErrorBoundary>
           )}
 
