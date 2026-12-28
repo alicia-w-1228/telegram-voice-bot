@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability Report
+    url: https://github.com/alicia-w-1228/telegram-voice-bot/security/policy
+    about: Please report security issues privately following SECURITY.md instead of opening a public issue.
+  - name: Documentation & Troubleshooting
+    url: https://github.com/alicia-w-1228/telegram-voice-bot/blob/main/README.md
+    about: Check the quick start guide and run `npm run doctor` before filing an issue.

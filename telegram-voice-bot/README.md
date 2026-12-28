@@ -34,7 +34,7 @@ transcription, TTS replies, and daily quota enforcement via Redis.
 ## Installation
 
 ```bash
-git clone https://github.com/Ya-wenWu/telegram-voice-bot.git
+git clone https://github.com/alicia-w-1228/telegram-voice-bot.git
 cd telegram-voice-bot
 python3 -m venv .venv
 source .venv/bin/activate

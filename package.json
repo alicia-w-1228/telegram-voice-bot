@@ -1,7 +1,29 @@
 {
-  "name": "react-example",
+  "name": "telegram-voice-bot",
+  "description": "Production-hardened, resource-adaptive AI voice assistant for Telegram and Web (1C/1G VPS to 16-bot high-concurrency fleet)",
+  "license": "MIT",
   "private": true,
   "version": "1.9.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/alicia-w-1228/telegram-voice-bot.git"
+  },
+  "homepage": "https://github.com/alicia-w-1228/telegram-voice-bot#readme",
+  "bugs": {
+    "url": "https://github.com/alicia-w-1228/telegram-voice-bot/issues"
+  },
+  "keywords": [
+    "telegram-bot",
+    "voice-assistant",
+    "ai-voice-bot",
+    "gemini",
+    "whisper",
+    "edge-tts",
+    "ffmpeg",
+    "prometheus",
+    "prompt-injection-guard",
+    "low-resource"
+  ],
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
