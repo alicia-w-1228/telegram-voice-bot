@@ -114,10 +114,12 @@ class TestObservabilityHttpServer:
             port = server.bound_port
             assert port is not None
 
-            # /health (liveness)
+            # /health (liveness) + hardening headers
             status, headers, body = await _http_request(port, "GET", "/health")
             assert status == 200
             assert "application/json" in headers["content-type"]
+            assert headers.get("x-content-type-options") == "nosniff"
+            assert headers.get("cache-control") == "no-store"
             health_data = json.loads(body)
             assert health_data["status"] == "ok"
             assert health_data["service"] == "telegram-voice-bot"
@@ -148,6 +150,21 @@ class TestObservabilityHttpServer:
             assert status == 404
             status, _, _ = await _http_request(port, "POST", "/health")
             assert status == 405
+
+            # Excess header lines (>64) are dropped without affecting subsequent requests
+            reader, writer = await asyncio.open_connection(SERVER_DOMAIN, port)
+            try:
+                flood = b"GET /health HTTP/1.1\r\n" + (b"X-Pad: a\r\n" * 70) + b"\r\n"
+                writer.write(flood)
+                await writer.drain()
+                raw_reply = await asyncio.wait_for(reader.read(), timeout=2.0)
+                assert raw_reply == b""
+            finally:
+                writer.close()
+                await writer.wait_closed()
+
+            status, _, _ = await _http_request(port, "GET", "/health")
+            assert status == 200
         finally:
             await server.stop()
             metrics.reset()

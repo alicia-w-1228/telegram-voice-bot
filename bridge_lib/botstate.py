@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -16,7 +17,7 @@ except ImportError:  # pragma: no cover - Windows
 try:
     from zoneinfo import ZoneInfo
 except ImportError:  # pragma: no cover
-    ZoneInfo = None  # type: ignore[assignment]
+    ZoneInfo = None  # type: ignore[assignment,misc]
 
 from bridge_lib.compat import (
     ACTIVE_PROFILE,
@@ -206,6 +207,16 @@ def _enforce_daily_retention(state: dict, today_key: str) -> bool:
     return purged or capped or pruned
 
 
+def _backup_corrupt_state() -> None:
+    """Best-effort backup of an unreadable state file so operator history is not silently lost."""
+    try:
+        backup = STATE_FILE.with_name(f"{STATE_FILE.name}.corrupt.{int(time.time())}")
+        os.replace(STATE_FILE, backup)
+        logger.warning("Backed up corrupt state file to %s", backup)
+    except OSError:
+        pass
+
+
 def load_state(day_key: str | None = None, *, allow_purge: bool = True) -> dict:
     today = current_day_key(day_key)
     with _state_lock():
@@ -233,10 +244,11 @@ def load_state(day_key: str | None = None, *, allow_purge: bool = True) -> dict:
                 return state
             except Exception:
                 logger.warning(
-                    "Failed to load state file %s; initializing fresh state",
+                    "Failed to load state file %s; backing up and initializing fresh state",
                     STATE_FILE,
                     exc_info=True,
                 )
+                _backup_corrupt_state()
     return {
         "schema_version": STATE_SCHEMA_VERSION,
         "config": dict(DEFAULT_CONFIG),

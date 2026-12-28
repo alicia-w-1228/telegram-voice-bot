@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Changed & Hardened
+- **Frontend Bundle Lazy-Loading (`src/services/github.ts`)**: Dynamically imports `jszip` only inside `downloadFilesAsZip()`, trimming ~100 KB from the initial Web UI JS bundle.
+- **Redis Quota & Distributed Lease Accuracy (`telegram-voice-bot/bot/redis_client.py`, `bridge_lib/admin_commands.py`)**:
+  - Updated `_QUOTA_SCRIPT` to check `current >= limit` before `INCR` so rejected requests never inflate daily counters.
+  - Switched distributed semaphore Lua scripts (`_SEM_ACQUIRE_SCRIPT`, `_SEM_RENEW_SCRIPT`, `_SEM_COUNT_SCRIPT`) to Redis server `TIME` (guarded with `redis.replicate_commands()`) to eliminate cross-node NTP clock skew.
+  - Added read-only `check_redis_health()` using `PING` and switched `cmd_status()` to use it so status polling never burns user `12345`'s daily quota.
+- **Observability HTTP Server Slowloris Defense (`telegram-voice-bot/bot/observability.py`)**: Bounded concurrent connections via `asyncio.Semaphore(32)`, capped readline buffer at 16 KB, enforced a single 2.0s total deadline and 64-line ceiling across all HTTP headers, bounded `writer.drain()`, and added `X-Content-Type-Options: nosniff` + `Cache-Control: no-store`.
+- **Corrupt State Preservation (`bridge_lib/botstate.py`)**: Backs up unreadable `live-state.json` to `live-state.json.corrupt.<timestamp>` before resetting to defaults so operator history is never silently overwritten.
+- **Profile-Adaptive HTTP Connection Pool (`telegram-voice-bot/bot/http_client.py`)**: Scales `httpx.Limits` dynamically (`10/5` on 1C/1G constrained hosts vs `max(20, bot_workers * 4)` on Tier-2) with granular `httpx.Timeout(connect=10s, read=timeout, write=30s, pool=10s)`.
+
 ## [2.1.0] - 2026-12-28
 
 ### Added

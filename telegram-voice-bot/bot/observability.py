@@ -500,6 +500,7 @@ class ObservabilityServer:
         self._service_name = service_name
         self._started_at = time.monotonic()
         self._server: asyncio.Server | None = None
+        self._conn_sem: asyncio.Semaphore | None = None
 
     @property
     def bound_port(self) -> int | None:
@@ -510,10 +511,12 @@ class ObservabilityServer:
 
     async def start(self) -> None:
         self._started_at = time.monotonic()
+        self._conn_sem = asyncio.Semaphore(32)
         self._server = await asyncio.start_server(
             self._handle_connection,
             host=self._host,
             port=self._port,
+            limit=16 * 1024,
         )
         logger.info(
             "Observability HTTP server listening on http://%s:%d (/health, /ready, /metrics)",
@@ -571,24 +574,34 @@ class ObservabilityServer:
         body = json.dumps({"error": "Not found"}).encode("utf-8")
         return 404, "application/json; charset=utf-8", body
 
-    async def _handle_connection(
+    async def _serve_request(
         self,
         reader: asyncio.StreamReader,
         writer: asyncio.StreamWriter,
     ) -> None:
         try:
-            request_line = await asyncio.wait_for(reader.readline(), timeout=2.0)
+            deadline = time.monotonic() + 2.0
+            request_line = await asyncio.wait_for(
+                reader.readline(), timeout=max(0.05, deadline - time.monotonic())
+            )
             if not request_line:
                 return
             parts = request_line.decode("latin-1", errors="replace").strip().split()
             method = parts[0].upper() if len(parts) >= 1 else "GET"
             target = parts[1] if len(parts) >= 2 else "/"
 
-            # Drain HTTP headers (bounded to prevent slowloris / memory abuse)
+            # Drain HTTP headers under a single total deadline (prevents Slowloris)
+            headers_ended = False
             for _ in range(64):
-                line = await asyncio.wait_for(reader.readline(), timeout=2.0)
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return
+                line = await asyncio.wait_for(reader.readline(), timeout=remaining)
                 if line in (b"", b"\r\n", b"\n"):
+                    headers_ended = True
                     break
+            if not headers_ended:
+                return
 
             status, content_type, body = self._build_response(method, target)
             reason = {
@@ -601,14 +614,15 @@ class ObservabilityServer:
                 f"HTTP/1.1 {status} {reason}\r\n"
                 f"Content-Type: {content_type}\r\n"
                 f"Content-Length: {len(body)}\r\n"
+                f"X-Content-Type-Options: nosniff\r\n"
                 f"Cache-Control: no-store\r\n"
                 f"Connection: close\r\n\r\n"
             ).encode("ascii")
             writer.write(headers)
             if method != "HEAD":
                 writer.write(body)
-            await writer.drain()
-        except (TimeoutError, OSError):
+            await asyncio.wait_for(writer.drain(), timeout=2.0)
+        except (TimeoutError, OSError, asyncio.LimitOverrunError, ValueError):
             pass
         finally:
             try:
@@ -616,3 +630,23 @@ class ObservabilityServer:
                 await writer.wait_closed()
             except OSError:
                 pass
+
+    async def _handle_connection(
+        self,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+    ) -> None:
+        sem = self._conn_sem
+        if sem is not None and sem.locked():
+            try:
+                writer.close()
+                await writer.wait_closed()
+            except OSError:
+                pass
+            return
+
+        if sem is not None:
+            async with sem:
+                await self._serve_request(reader, writer)
+        else:
+            await self._serve_request(reader, writer)

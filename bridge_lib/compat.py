@@ -81,6 +81,7 @@ from bot.logging_context import (  # noqa: F401  # pylint: disable=unused-import
 from bot.memory import ConversationStore  # noqa: F401  # pylint: disable=unused-import
 from bot.redis_client import (  # noqa: F401  # pylint: disable=unused-import
     check_daily_quota,
+    check_redis_health,
     close_redis,
     create_ffmpeg_semaphore,
     create_tts_semaphore,

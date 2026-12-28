@@ -14,7 +14,7 @@ from bridge_lib.compat import (
     ACTIVE_PROFILE,
     BOT_REPO,
     DEFAULT_CONFIG,
-    check_daily_quota,
+    check_redis_health,
     close_redis,
 )
 
@@ -64,9 +64,7 @@ async def cmd_status() -> dict:
             logger.debug("Failed to read git metadata from %s", BOT_REPO, exc_info=True)
 
     t0 = time.monotonic()
-    quota_ok = await check_daily_quota(
-        12345, limit=int(state["config"]["DAILY_REQUEST_LIMIT"])
-    )
+    quota_ok = await check_redis_health()
     redis_ms = round((time.monotonic() - t0) * 1000, 1)
     await close_redis()
 

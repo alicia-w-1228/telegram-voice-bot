@@ -121,6 +121,34 @@ class TestDailyQuota:
         assert rc._probing is False
         assert rc._disabled_until > 0
 
+    @pytest.mark.asyncio()
+    async def test_check_redis_health_pings_without_mutating_quota(self):
+        client = AsyncMock()
+        client.ping.return_value = True
+        with patch.object(rc, "_get_client", return_value=client):
+            assert await rc.check_redis_health() is True
+        client.ping.assert_awaited_once()
+        client.eval.assert_not_awaited()
+        assert rc._degraded is False
+
+    @pytest.mark.asyncio()
+    async def test_check_redis_health_fails_open_on_error(self):
+        client = AsyncMock()
+        client.ping.side_effect = ConnectionError("down")
+        with patch.object(rc, "_get_client", return_value=client):
+            assert await rc.check_redis_health() is True
+        assert rc._disabled_until > 0
+
+    def test_lua_scripts_guard_quota_inflation_and_clock_skew(self):
+        assert rc._QUOTA_SCRIPT.index("GET") < rc._QUOTA_SCRIPT.index("INCR")
+        for script in (
+            rc._SEM_ACQUIRE_SCRIPT,
+            rc._SEM_RENEW_SCRIPT,
+            rc._SEM_COUNT_SCRIPT,
+        ):
+            assert "redis.replicate_commands" in script
+            assert "redis.call('TIME')" in script
+
 
 class _FakeRedisZSetClient:
     """In-memory emulator implementing exact ZSET lease Lua script semantics."""

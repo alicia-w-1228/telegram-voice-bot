@@ -38,15 +38,16 @@ from bot.observability import metrics
 
 logger = logging.getLogger(__name__)
 
-# Increment the daily counter and expire it after two days. Returns 1 when the
-# request is within the limit, 0 otherwise.
+# Check quota before incrementing so rejected requests never inflate the counter.
+# Expire new keys after two days. Returns 1 when within the limit, 0 otherwise.
 _QUOTA_SCRIPT = """
+local current = tonumber(redis.call('GET', KEYS[1]) or '0')
+if current >= tonumber(ARGV[2]) then
+    return 0
+end
 local count = redis.call('INCR', KEYS[1])
 if count == 1 then
     redis.call('EXPIRE', KEYS[1], ARGV[1])
-end
-if count > tonumber(ARGV[2]) then
-    return 0
 end
 return 1
 """
@@ -61,12 +62,14 @@ end
 return 0
 """
 
-# Atomic ZSET lease semaphore: prune expired leases first so crashed/SIGKILL'd
-# workers never leak permits, then grant a new lease if active < max_permits.
+# Atomic ZSET lease semaphore using Redis server TIME to avoid cross-node NTP skew.
+# Prunes expired leases first so crashed/SIGKILL'd workers never leak permits.
 # KEYS[1]: semaphore ZSET key
-# ARGV[1]: now_ms, ARGV[2]: ttl_ms, ARGV[3]: max_permits, ARGV[4]: member_id
+# ARGV[1]: fallback_now_ms, ARGV[2]: ttl_ms, ARGV[3]: max_permits, ARGV[4]: member_id
 _SEM_ACQUIRE_SCRIPT = """
-local now_ms = tonumber(ARGV[1])
+if redis.replicate_commands then redis.replicate_commands() end
+local t = redis.call('TIME')
+local now_ms = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
 local ttl_ms = tonumber(ARGV[2])
 local max_permits = tonumber(ARGV[3])
 redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now_ms)
@@ -79,11 +82,13 @@ end
 return 0
 """
 
-# Fencing-checked lease renewal: only extend TTL if our member_id still holds a lease.
+# Fencing-checked lease renewal using Redis server TIME.
 # KEYS[1]: semaphore ZSET key
-# ARGV[1]: now_ms, ARGV[2]: ttl_ms, ARGV[3]: member_id
+# ARGV[1]: fallback_now_ms, ARGV[2]: ttl_ms, ARGV[3]: member_id
 _SEM_RENEW_SCRIPT = """
-local now_ms = tonumber(ARGV[1])
+if redis.replicate_commands then redis.replicate_commands() end
+local t = redis.call('TIME')
+local now_ms = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
 local ttl_ms = tonumber(ARGV[2])
 if redis.call('ZSCORE', KEYS[1], ARGV[3]) then
     redis.call('ZADD', KEYS[1], now_ms + ttl_ms, ARGV[3])
@@ -100,11 +105,14 @@ _SEM_RELEASE_SCRIPT = """
 return redis.call('ZREM', KEYS[1], ARGV[1])
 """
 
-# Count currently active (non-expired) leases for diagnostics/observability.
+# Count currently active (non-expired) leases using Redis server TIME.
 # KEYS[1]: semaphore ZSET key
-# ARGV[1]: now_ms
+# ARGV[1]: fallback_now_ms
 _SEM_COUNT_SCRIPT = """
-redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', tonumber(ARGV[1]))
+if redis.replicate_commands then redis.replicate_commands() end
+local t = redis.call('TIME')
+local now_ms = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now_ms)
 return redis.call('ZCARD', KEYS[1])
 """
 
@@ -270,6 +278,27 @@ async def refund_daily_quota(
         _mark_redis_healthy()
     except Exception as exc:  # noqa: BLE001 - best-effort refund
         _record_redis_failure("quota refund", exc)
+    finally:
+        _exit_redis_probe(is_probe)
+
+
+async def check_redis_health() -> bool:
+    """Verify Redis connectivity with a read-only PING without mutating any quota key.
+
+    Respects the circuit breaker and fails open (returns True) during outages so status
+    probes never exhaust user quota counters or hang when Redis is offline.
+    """
+    can_call, is_probe = _enter_redis_call()
+    if not can_call:
+        return True
+
+    try:
+        await _get_client().ping()
+        _mark_redis_healthy()
+        return True
+    except Exception as exc:  # noqa: BLE001 - fail open on any Redis outage
+        _record_redis_failure("health ping", exc)
+        return True
     finally:
         _exit_redis_probe(is_probe)
 
