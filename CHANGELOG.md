@@ -5,7 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-28
+
 ### Added
+- **Official Linux & Windows Release Packages**: Upgraded `.github/workflows/release.yml` to build and live-verify platform-specific packages (`telegram-voice-bot-v2.0.0-linux.tar.gz` and `telegram-voice-bot-v2.0.0-windows.zip`) with pre-built `dist/`, platform-tailored `INSTALL.md`, `Start-Windows.bat` launcher, `SHA256SUMS.txt`, and CycloneDX SBOMs; hardened `start-linux.sh` and `start-win11.ps1` with Node 22+, hash-verified `requirements.lock`, `.env` owner-only permissions (`chmod 600` / Windows NTFS `icacls`), and interactive `ALLOWED_USER_IDS` setup.
 - **Gemini Live API Real-Time Bidirectional Voice Mode**: Added zero-dependency RFC 6455 WebSocket server (`server/live/wsServer.ts`), server-side Gemini Live proxy (`server/live/geminiLiveProxy.ts`, default `gemini-live-1`, configurable via `GEMINI_LIVE_MODEL`), single-use IP-bound ticket handshake (`POST /api/bot/live-ticket` + `Sec-WebSocket-Protocol` + same-origin check), browser `AudioWorklet` 16 kHz PCM capture + gapless 24 kHz PCM player with instant Barge-in (`src/services/liveVoiceAudio.ts`, `src/components/LiveVoicePanel.tsx`), and unit/loopback integration tests (`tests/unit/live-voice.test.ts`).
 - **Stateless AI PR Code Review**: Replaced the external CLI workflow with a tool-less, hash-verified Python reviewer (`.github/scripts/code_review.py` + `.github/workflows/ai-code-review.yml`) supporting Gemini (`GEMINI_API_KEY` / `GOOGLE_API_KEY`) and OpenAI-compatible providers (`AI_REVIEW_API_KEY` + `AI_REVIEW_API_BASE` + `AI_REVIEW_MODEL`), with graceful skip when keys are absent or expired.
 - **Security Operations Baseline & Codacy Config**: Added bilingual pre-deployment checklist (`docs/SECURITY_CHECKLIST.md`) and tuned `.codacy.yml` exclusions for lockfiles and generated files.

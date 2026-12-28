@@ -105,15 +105,15 @@ async function main() {
   console.log(`作業系統：${IS_WIN ? 'Windows' : process.platform} (${process.arch})`);
   console.log('');
 
-  // 1. Node.js >= 20
+  // 1. Node.js >= 22
   const nodeMajor = Number.parseInt(process.versions.node.split('.')[0], 10);
-  if (nodeMajor >= 20) {
+  if (nodeMajor >= 22) {
     pass('Node.js 版本', `v${process.versions.node}`);
   } else {
     fail(
       'Node.js 版本過舊',
-      `目前 v${process.versions.node}，需 Node.js 20+`,
-      '請至 https://nodejs.org/ 安裝 LTS 版本 (20 或 22)'
+      `目前 v${process.versions.node}，需 Node.js 22+（即時通話 WebSocket 代理需求）`,
+      '請至 https://nodejs.org/ 安裝 Node.js 22 LTS 或更新版本'
     );
   }
 
@@ -121,7 +121,7 @@ async function main() {
   if (fs.existsSync(path.join(ROOT, 'node_modules'))) {
     pass('Node.js 套件 (node_modules)', '已安裝');
   } else {
-    fail('找不到 node_modules', '尚未安裝前端與伺服器套件', '請執行：npm install');
+    fail('找不到 node_modules', '尚未安裝前端與伺服器套件', '請執行：npm ci --ignore-scripts && npm rebuild esbuild');
   }
 
   // 3. Python >= 3.11 & venv packages
@@ -144,7 +144,7 @@ async function main() {
         'Python 核心相依套件缺失',
         '缺少 redis / edge-tts / dotenv / httpx 等套件',
         IS_WIN
-          ? '執行 powershell -ExecutionPolicy Bypass -File .\\start-win11.ps1 自動建立虛擬環境'
+          ? '執行 powershell -NoProfile -ExecutionPolicy Bypass -File .\\start-win11.ps1 自動建立虛擬環境'
           : '執行 ./start-linux.sh 自動建立虛擬環境'
       );
     }
@@ -166,14 +166,14 @@ async function main() {
   } else {
     warn(
       '找不到 ffmpeg',
-      '純文字對話仍可用，但麥克風語音辨識與 MP3 語音回覆會失敗',
+      '純文字對話與「即時通話 Live」仍可用，但一般語音訊息轉檔與 MP3 回覆會失敗',
       IS_WIN
         ? 'winget install Gyan.FFmpeg（裝完後請重開終端機）'
         : 'sudo apt update && sudo apt install -y ffmpeg'
     );
   }
 
-  // 5. .env & GEMINI_API_KEY check (never prints secret!)
+  // 5. .env, GEMINI_API_KEY, ALLOWED_USER_IDS & HOST exposure check (never prints secrets!)
   const envPath = path.join(ROOT, '.env');
   const envMap = parseEnvFile(envPath);
   const apiKey = (process.env.GEMINI_API_KEY || envMap.GEMINI_API_KEY || '').trim();
@@ -200,6 +200,32 @@ async function main() {
     );
   } else {
     pass('GEMINI_API_KEY 格式檢查', '已設定且非範例佔位字（已遮罩不顯示）');
+  }
+
+  const allowIds = (process.env.ALLOWED_USER_IDS || envMap.ALLOWED_USER_IDS || '').trim();
+  if (allowIds) {
+    pass('ALLOWED_USER_IDS 白名單', '已設定（預設拒絕未知來源）');
+  } else {
+    warn(
+      'ALLOWED_USER_IDS 尚未設定',
+      '基於安全預設拒絕所有 Web Bot / Telegram Bot 對話（即時通話 Live 仍可於本機使用）',
+      '在 .env 填入 ALLOWED_USER_IDS="你的純數字ID" 後重啟即可使用 Web Bot'
+    );
+  }
+
+  const hostAddr = (process.env.HOST || envMap.HOST || '127.0.0.1').trim();
+  const webToken = (process.env.WEB_API_TOKEN || envMap.WEB_API_TOKEN || '').trim();
+  const isLoopbackHost = hostAddr === '127.0.0.1' || hostAddr === 'localhost' || hostAddr === '::1';
+  if (isLoopbackHost) {
+    pass('網路監聽位址安全', `僅綁定本機 (${hostAddr})，外部網路無法直接連線`);
+  } else if (webToken.length >= 24) {
+    pass('網路監聽位址安全', `監聽 ${hostAddr}，已設定 WEB_API_TOKEN 保護`);
+  } else {
+    fail(
+      '非本機監聽卻未設定強韌 WEB_API_TOKEN',
+      `HOST=${hostAddr} 暴露於非本機介面且缺少足夠長度的 WEB_API_TOKEN`,
+      '本機使用請將 HOST 改回 127.0.0.1；若需對外請設定 32 位元組以上隨機 WEB_API_TOKEN 並搭配 HTTPS 反向代理'
+    );
   }
 
   // 6. Git safety guardrails (.gitignore + tracked .env + pre-commit hook)
@@ -230,7 +256,7 @@ async function main() {
       );
     }
   } else {
-    pass('Git 追蹤檢查', '目前為 ZIP 解壓目錄（非 Git repo）');
+    pass('Git 追蹤檢查', '目前為發行封裝解壓目錄（非 Git repo）');
   }
 
   // 7. Port check

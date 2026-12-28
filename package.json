@@ -3,7 +3,7 @@
   "description": "Production-hardened, resource-adaptive AI voice assistant for Telegram and Web (1C/1G VPS to 16-bot high-concurrency fleet)",
   "license": "MIT",
   "private": true,
-  "version": "1.9.0",
+  "version": "2.0.0",
   "repository": {
     "type": "git",
     "url": "https://github.com/alicia-w-1228/telegram-voice-bot.git"

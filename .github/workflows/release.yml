@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 jobs:
-  # Gate: the exact same checks as CI must pass on the tagged commit.
+  # Gate 1: Full CI suite must pass on the tagged commit.
   ci:
     uses: ./.github/workflows/ci.yml
     permissions:
@@ -16,10 +16,114 @@ jobs:
       pull-requests: read
       security-events: write
 
-  release:
-    needs: ci
-    runs-on: ubuntu-latest
+  # Gate 2: Live end-to-end verification on Windows before publishing the Windows release ZIP.
+  verify-windows:
+    runs-on: windows-latest
     timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+          cache: npm
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+
+      - name: Verify PowerShell script syntax & Windows runtime smoke test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          # 1. Verify start-win11.ps1 has zero PowerShell parse errors
+          $tokens = $null
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path ".\start-win11.ps1"),
+            [ref]$tokens,
+            [ref]$errors
+          )
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            exit 1
+          }
+          Write-Output "[OK] start-win11.ps1 syntax valid"
+
+          # 2. Safe install + production build
+          npm ci --ignore-scripts
+          npm rebuild esbuild
+          npm run build
+
+          # 3. Hash-verified Python production venv
+          python -m venv telegram-voice-bot\.venv
+          & .\telegram-voice-bot\.venv\Scripts\python.exe -m pip install --require-hashes -r telegram-voice-bot\requirements.lock
+
+          # 4. Create test .env with NTFS owner-only ACL and run npm run doctor
+          $smokeKey = "SmokeTest" + ("A" * 30)
+          @"
+          GEMINI_API_KEY="$smokeKey"
+          ALLOWED_USER_IDS="10001"
+          HOST="127.0.0.1"
+          PORT="3100"
+          "@ | Set-Content -Path ".env" -Encoding UTF8
+          $owner = if ($env:USERDOMAIN) { "$env:USERDOMAIN\$env:USERNAME" } else { $env:USERNAME }
+          & icacls .env /inheritance:r /grant:r "${owner}:(R,W)" | Out-Null
+          npm run doctor
+
+          # 5. Boot production server and verify endpoints + security boundary
+          $env:NODE_ENV = "production"
+          $proc = Start-Process -FilePath ".\node_modules\.bin\tsx.cmd" -ArgumentList "server.ts" -PassThru -NoNewWindow
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 30; $i++) {
+              Start-Sleep -Seconds 1
+              try {
+                $r = Invoke-WebRequest -Uri "http://127.0.0.1:3100/health" -UseBasicParsing -TimeoutSec 2
+                if ($r.StatusCode -eq 200) { $ready = $true; break }
+              } catch {}
+            }
+            if (-not $ready) { throw "Windows production server did not become healthy in 30s" }
+
+            $readyRes = Invoke-RestMethod -Uri "http://127.0.0.1:3100/ready"
+            if ($readyRes.status -ne "ready" -or -not $readyRes.checks.python_bridge -or $readyRes.checks.gemini_api_key_state -ne "ready") {
+              throw "Unexpected /ready payload: $($readyRes | ConvertTo-Json -Compress)"
+            }
+
+            $homeRes = Invoke-WebRequest -Uri "http://127.0.0.1:3100/" -UseBasicParsing
+            if ($homeRes.StatusCode -ne 200) { throw "Expected 200 on /, got $($homeRes.StatusCode)" }
+
+            $chRes = Invoke-RestMethod -Uri "http://127.0.0.1:3100/api/bot/challenge"
+            if (-not $chRes.ok) { throw "Unexpected /api/bot/challenge payload" }
+
+            # Verify BotGuard blocks raw unverified script calls to /api/bot/live-status (403)
+            $bgBlocked = $false
+            try {
+              Invoke-WebRequest -Uri "http://127.0.0.1:3100/api/bot/live-status" -UseBasicParsing | Out-Null
+            } catch {
+              if ($_.Exception.Response.StatusCode.value__ -eq 403) { $bgBlocked = $true }
+            }
+            if (-not $bgBlocked) { throw "Expected 403 from BotGuard on unverified /api/bot/live-status" }
+
+            # Verify proxied/external spoofed request is rejected (403) even on BotGuard-exempt /api/bot/challenge
+            $fwdBlocked = $false
+            try {
+              Invoke-WebRequest -Uri "http://127.0.0.1:3100/api/bot/challenge" -Headers @{ "X-Forwarded-For" = "203.0.113.10" } -UseBasicParsing | Out-Null
+            } catch {
+              if ($_.Exception.Response.StatusCode.value__ -eq 403) { $fwdBlocked = $true }
+            }
+            if (-not $fwdBlocked) { throw "Expected 403 for spoofed X-Forwarded-For without WEB_API_TOKEN" }
+            Write-Output "[OK] Windows live runtime & security boundary verified"
+          } finally {
+            if ($proc -and -not $proc.HasExited) {
+              Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            }
+            Remove-Item -Path ".env" -Force -ErrorAction SilentlyContinue
+          }
+
+  release:
+    needs: [ci, verify-windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
     permissions:
       contents: write
     steps:
@@ -46,31 +150,150 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Build assets
+      - name: Build platform release packages (Linux & Windows)
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          mkdir -p release
+          set -euo pipefail
+          rm -rf release staging
+          mkdir -p release staging
+
           npm ci --ignore-scripts
           npm run build
-          tar -czf "release/web-voice-bot-dist-$TAG.tar.gz" dist
-          git archive --format=tar.gz --prefix="telegram-voice-bot-$TAG/" \
-            -o "release/telegram-voice-bot-source-$TAG.tar.gz" "$GITHUB_SHA"
 
-      - name: Generate SBOMs
+          LINUX_DIR="staging/telegram-voice-bot-${TAG}-linux"
+          WIN_DIR="staging/telegram-voice-bot-${TAG}-windows"
+          mkdir -p "$LINUX_DIR" "$WIN_DIR"
+
+          # Export clean tracked source tree at exact tagged commit (zero untracked/secret files)
+          git archive "$GITHUB_SHA" | tar -x -C "$LINUX_DIR"
+          git archive "$GITHUB_SHA" | tar -x -C "$WIN_DIR"
+
+          # Bundle pre-built production frontend (dist/) into both release packages
+          cp -r dist "$LINUX_DIR/dist"
+          cp -r dist "$WIN_DIR/dist"
+
+          # Platform-specific top-level INSTALL.md & launcher hygiene
+          cp docs/release/INSTALL-LINUX.md "$LINUX_DIR/INSTALL.md"
+          rm -f "$LINUX_DIR/start-win11.ps1" "$LINUX_DIR/Start-Windows.bat"
+          chmod +x "$LINUX_DIR/start-linux.sh" "$LINUX_DIR/telegram-voice-bot/start.sh"
+
+          cp docs/release/INSTALL-WINDOWS.md "$WIN_DIR/INSTALL.md"
+          rm -f "$WIN_DIR/start-linux.sh"
+
+          # Package Linux (.tar.gz) and Windows (.zip)
+          tar -C staging -czf "release/telegram-voice-bot-${TAG}-linux.tar.gz" "telegram-voice-bot-${TAG}-linux"
+          (cd staging && zip -qr "../release/telegram-voice-bot-${TAG}-windows.zip" "telegram-voice-bot-${TAG}-windows")
+
+      - name: Generate CycloneDX SBOMs & SHA-256 Checksums
         run: |
+          set -euo pipefail
           python -m venv .sbom-env
           .sbom-env/bin/pip install --require-hashes -r telegram-voice-bot/requirements.lock
           python -m pip install cyclonedx-bom==7.2.1
           cyclonedx-py environment --of JSON -o release/sbom-python.json .sbom-env
           npm sbom --sbom-format cyclonedx --omit dev > release/sbom-npm.json
+          (cd release && sha256sum -- * > SHA256SUMS.txt)
 
-      - name: Checksums
-        working-directory: release
-        run: sha256sum -- * > SHA256SUMS
+      - name: Smoke-test extracted Linux release package & verify Windows ZIP contents
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum -c SHA256SUMS.txt)
+
+          # Ensure zero .env files leaked into either archive
+          if tar -tzf "release/telegram-voice-bot-${TAG}-linux.tar.gz" | grep -E '(^|/)\.env$'; then
+            echo "::error::.env found in Linux archive!" && exit 1
+          fi
+          if unzip -l "release/telegram-voice-bot-${TAG}-windows.zip" | grep -E '(^|/)\.env$'; then
+            echo "::error::.env found in Windows archive!" && exit 1
+          fi
+
+          # Extract exact Linux release package and verify end-to-end startup
+          SMOKE_ROOT="/tmp/smoke-linux-${TAG}"
+          rm -rf "$SMOKE_ROOT"
+          mkdir -p "$SMOKE_ROOT"
+          tar -xzf "release/telegram-voice-bot-${TAG}-linux.tar.gz" -C "$SMOKE_ROOT"
+          cd "$SMOKE_ROOT/telegram-voice-bot-${TAG}-linux"
+
+          test -f INSTALL.md
+          test -f dist/index.html
+          test -x start-linux.sh
+          bash -n start-linux.sh
+
+          npm ci --ignore-scripts
+          npm rebuild esbuild
+          python3 -m venv telegram-voice-bot/.venv
+          ./telegram-voice-bot/.venv/bin/python -m pip install --require-hashes -r telegram-voice-bot/requirements.lock
+
+          SMOKE_KEY="SmokeTest$(printf 'A%.0s' {1..30})"
+          printf 'GEMINI_API_KEY="%s"\nALLOWED_USER_IDS="10001"\nHOST="127.0.0.1"\nPORT="3101"\n' "$SMOKE_KEY" > .env
+          chmod 600 .env
+          npm run doctor
+
+          NODE_ENV=production ./node_modules/.bin/tsx server.ts >/tmp/smoke-server.log 2>&1 &
+          SRV_PID=$!
+          trap 'kill "$SRV_PID" 2>/dev/null || true; rm -rf "$SMOKE_ROOT"' EXIT
+
+          for _ in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:3101/health >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+
+          curl -sf http://127.0.0.1:3101/health | grep -q '"status":"ok"'
+          curl -sf http://127.0.0.1:3101/ready | grep -q '"python_bridge":true'
+          curl -sf http://127.0.0.1:3101/ready | grep -q '"gemini_api_key_state":"ready"'
+          curl -sf http://127.0.0.1:3101/ | grep -qi '<html'
+          curl -sf http://127.0.0.1:3101/api/bot/challenge | grep -q '"ok":true'
+
+          # Security boundary 1: BotGuard blocks unverified script requests to /api/bot/live-status (403)
+          CODE_BG="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3101/api/bot/live-status)"
+          [ "$CODE_BG" = "403" ] || { echo "::error::Expected 403 from BotGuard, got $CODE_BG"; exit 1; }
+
+          # Security boundary 2: proxied request without WEB_API_TOKEN must be rejected (403) even on /api/bot/challenge
+          CODE_FWD="$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Forwarded-For: 203.0.113.10' http://127.0.0.1:3101/api/bot/challenge)"
+          [ "$CODE_FWD" = "403" ] || { echo "::error::Expected 403 for spoofed X-Forwarded-For, got $CODE_FWD"; exit 1; }
+
+          # Security boundary 3: Live WS upgrade without single-use ticket must be rejected (401)
+          CODE_WS="$(curl -s -o /dev/null -w '%{http_code}' -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' http://127.0.0.1:3101/api/bot/live-ws)"
+          [ "$CODE_WS" = "401" ] || { echo "::error::Expected 401 for ticketless WS upgrade, got $CODE_WS"; exit 1; }
+
+          echo "[OK] Linux release archive extracted, booted, and passed all functional & security checks!"
+
+      - name: Build Release Notes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          cat <<EOF > release-notes.md
+          # Telegram & Web AI Voice Bot ${TAG}
+
+          ## 下載與安裝（請選擇對應作業系統）
+
+          | 作業系統 | 下載檔案 | 啟動方式 |
+          | --- | --- | --- |
+          | **Windows 11 / 10** | \`telegram-voice-bot-${TAG}-windows.zip\` | 解壓後點兩下 \`Start-Windows.bat\`（或執行 \`powershell -NoProfile -ExecutionPolicy Bypass -File .\\start-win11.ps1\`） |
+          | **Linux / macOS** | \`telegram-voice-bot-${TAG}-linux.tar.gz\` | 解壓後執行 \`chmod +x ./start-linux.sh && ./start-linux.sh\` |
+          | **完整性校驗碼** | \`SHA256SUMS.txt\` | 下載後務必先核對 SHA-256 再解壓 |
+
+          > 解壓後的資料夾根目錄皆附有與該平台完全一致的 **\`INSTALL.md\`** 逐步安裝與安全指南。
+
+          ### 安全驗證（建議解壓前執行）
+          - **Windows (PowerShell)**：\`Get-FileHash .\\telegram-voice-bot-${TAG}-windows.zip -Algorithm SHA256\`（比對 \`SHA256SUMS.txt\`）
+          - **Linux**：\`sha256sum -c SHA256SUMS.txt --ignore-missing\`
+
+          ### 本次核心亮點（皆已於 Linux 與 Windows 真實環境自動煙霧驗證通過）
+          - **Gemini Live API 即時雙向語音通話（\`即時通話 Live\` 分頁）**：預設使用免費額度友善的 \`gemini-live-1\`，零外部相依 RFC 6455 WebSocket 代理 + 瀏覽器 \`AudioWorklet\` 16 kHz 收音 / 24 kHz 無縫播放 + 即時打斷（Barge-in）+ 雙語字幕。
+          - **開箱即用的安全防護**：預設僅綁定 \`127.0.0.1:3000\`（外網連不到）、\`npm ci --ignore-scripts\`、\`pip --require-hashes\`、隱藏輸入金鑰、Linux \`chmod 600\` / Windows NTFS 專屬權限、\`ALLOWED_USER_IDS\` 預設拒絕、單次 IP 綁定 WebSocket 通行證，以及隨附 CycloneDX SBOM（\`sbom-npm.json\` / \`sbom-python.json\`）。
+          - **預先編譯正式前端（\`dist/\`）**：下載解壓後不需手動編譯即可直接以正式模式啟動。
+          EOF
 
       - name: Create Release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
+          name: "Telegram & Web AI Voice Bot ${{ github.ref_name }}"
+          body_path: release-notes.md
           generate_release_notes: true
           files: release/*

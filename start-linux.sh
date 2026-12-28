@@ -2,17 +2,17 @@
 set -euo pipefail
 
 echo ""
-echo "=== Web Voice Bot (Linux / macOS) 啟動與防呆檢查 ==="
+echo "=== Web Voice Bot (Linux / macOS) 安全啟動與防呆檢查 ==="
 
-# 1. Node.js 20+ check
+# 1. Node.js 22+ check (required for native Node WebSocket in Gemini Live voice proxy)
 if ! command -v node >/dev/null 2>&1; then
-  echo "錯誤：找不到 node，請先安裝 Node.js 20+ (https://nodejs.org/)" >&2
+  echo "錯誤：找不到 node，請先安裝 Node.js 22 LTS 以上版本 (https://nodejs.org/)" >&2
   exit 1
 fi
 NODE_VER="$(node -v | sed 's/^v//')"
 NODE_MAJOR="${NODE_VER%%.*}"
-if [ "$NODE_MAJOR" -lt 20 ]; then
-  echo "錯誤：Node.js 版本過舊（目前 v$NODE_VER），請升級至 Node.js 20+。" >&2
+if [ "$NODE_MAJOR" -lt 22 ]; then
+  echo "錯誤：Node.js 版本過舊（目前 v$NODE_VER），請升級至 Node.js 22 LTS 以上版本。" >&2
   exit 1
 fi
 echo "[OK] Node.js v$NODE_VER"
@@ -32,7 +32,7 @@ echo "[OK] Python $PY_VER"
 
 # 3. ffmpeg check
 if ! command -v ffmpeg >/dev/null 2>&1; then
-  echo "警告：找不到 ffmpeg！純文字對話仍可用，但麥克風語音辨識與 MP3 語音回覆會失敗。" >&2
+  echo "警告：找不到 ffmpeg！純文字對話與「即時通話 Live」仍可用，但一般語音訊息轉檔與 MP3 回覆會失敗。" >&2
   echo "    Ubuntu/Debian 安裝：sudo apt update && sudo apt install -y ffmpeg python3-venv" >&2
 else
   echo "[OK] ffmpeg 已安裝"
@@ -51,27 +51,26 @@ if [ -d ".git" ] && command -v git >/dev/null 2>&1; then
   fi
 fi
 
-# 5. Install Node.js dependencies
+# 5. Install Node.js dependencies safely (never run untrusted third-party install scripts)
 if [ ! -d "node_modules" ]; then
-  echo "正在安裝 Node.js 依賴 (npm ci --ignore-scripts)..."
+  echo "正在安全安裝 Node.js 依賴 (npm ci --ignore-scripts)..."
   npm ci --ignore-scripts
   npm rebuild esbuild
 fi
 
-# 6. Create Python venv & install dependencies
+# 6. Create isolated Python venv & install hash-verified production dependencies only
 VENV_PY="./telegram-voice-bot/.venv/bin/python"
 if [ ! -x "$VENV_PY" ]; then
-  echo "正在建立 Python 虛擬環境並安裝依賴..."
+  echo "正在建立 Python 虛擬環境並以雜湊驗證安裝正式依賴 (requirements.lock)..."
   python3 -m venv telegram-voice-bot/.venv
-  "$VENV_PY" -m pip install --upgrade pip
-  "$VENV_PY" -m pip install --require-hashes -r telegram-voice-bot/requirements-dev.lock
+  "$VENV_PY" -m pip install --require-hashes -r telegram-voice-bot/requirements.lock
 fi
 
-# 7. Foolproof .env & GEMINI_API_KEY setup (masked input + chmod 600)
+# 7. Foolproof .env, GEMINI_API_KEY & ALLOWED_USER_IDS setup (masked input + chmod 600)
 if [ ! -f ".env" ]; then
   cp .env.example .env
   chmod 600 .env 2>/dev/null || true
-  echo "[INFO] 已從 .env.example 建立本機 .env（權限 600，且已在 .gitignore 排除）"
+  echo "[INFO] 已從 .env.example 建立本機 .env（權限 600，僅目前使用者可讀寫）"
 fi
 
 read_env_val() {
@@ -84,6 +83,30 @@ read_env_val() {
   line="${line%\'}"
   line="${line#\'}"
   printf '%s' "$line"
+}
+
+write_env_val() {
+  local key="$1"
+  local val="$2"
+  python3 - "$key" "$val" <<'PYEOF'
+import pathlib, re, sys
+k, v = sys.argv[1], sys.argv[2]
+env_file = pathlib.Path(".env")
+lines = env_file.read_text(encoding="utf-8").splitlines()
+updated = False
+out = []
+pat = re.compile(rf"^\s*{re.escape(k)}\s*=")
+for line in lines:
+    if pat.match(line):
+        out.append(f'{k}="{v}"')
+        updated = True
+    else:
+        out.append(line)
+if not updated:
+    out.append(f'{k}="{v}"')
+env_file.write_text("\n".join(out) + "\n", encoding="utf-8")
+PYEOF
+  chmod 600 .env 2>/dev/null || true
 }
 
 is_invalid_key() {
@@ -113,27 +136,30 @@ if is_invalid_key "$EXISTING_KEY"; then
     echo "錯誤：金鑰為空或格式無效（Gemini API Key 不含空白且長度至少 20 字元）。請重新執行 ./start-linux.sh" >&2
     exit 1
   fi
-  python3 - "$INPUT_KEY" <<'PYEOF'
-import pathlib, re, sys
-key = sys.argv[1]
-env_file = pathlib.Path(".env")
-lines = env_file.read_text(encoding="utf-8").splitlines()
-updated = False
-out = []
-for line in lines:
-    if re.match(r"^\s*GEMINI_API_KEY\s*=", line):
-        out.append(f'GEMINI_API_KEY="{key}"')
-        updated = True
-    else:
-        out.append(line)
-if not updated:
-    out.append(f'GEMINI_API_KEY="{key}"')
-env_file.write_text("\n".join(out) + "\n", encoding="utf-8")
-PYEOF
-  chmod 600 .env 2>/dev/null || true
-  echo "[OK] 已安全寫入本機 .env（權限 600，受 .gitignore 保護）"
+  write_env_val "GEMINI_API_KEY" "$INPUT_KEY"
+  echo "[OK] 已安全寫入本機 .env（權限 600）"
 else
+  chmod 600 .env 2>/dev/null || true
   echo "[OK] GEMINI_API_KEY 已就緒"
+fi
+
+EXISTING_ALLOWLIST="${ALLOWED_USER_IDS:-$(read_env_val ALLOWED_USER_IDS)}"
+if [ -z "$EXISTING_ALLOWLIST" ] && [ -t 0 ]; then
+  echo ""
+  echo "尚未設定 ALLOWED_USER_IDS（安全預設拒絕所有未知來源）。"
+  echo "請輸入允許使用 Web Bot 的純數字使用者 ID（例如你的 Telegram User ID，或自訂本機專用正整數；直接按 Enter 可略過，維持預設拒絕）："
+  read -rp "ALLOWED_USER_IDS: " INPUT_IDS
+  INPUT_IDS="$(printf '%s' "$INPUT_IDS" | tr -d ' \r\n')"
+  if [ -n "$INPUT_IDS" ]; then
+    if printf '%s' "$INPUT_IDS" | grep -qE '^[1-9][0-9]*(,[1-9][0-9]*)*$'; then
+      write_env_val "ALLOWED_USER_IDS" "$INPUT_IDS"
+      echo "[OK] 已將白名單寫入本機 .env（權限 600）"
+    else
+      echo "警告：格式必須為正整數（多人以逗號分隔），本次略過，維持預設拒絕。" >&2
+    fi
+  else
+    echo "[INFO] ALLOWED_USER_IDS 維持空白（預設拒絕 Web Bot 請求；「即時通話 Live」仍可於本機使用）。"
+  fi
 fi
 
 # 8. Adaptive Resource Detection (<= 1 GB RAM -> 1C/1G Single Telegram Bot; > 1 GB -> Unified High-Concurrency Single Website)
@@ -171,7 +197,7 @@ if [ "$PROFILE_MODE" = "constrained_1c1g" ]; then
   fi
 fi
 
-# 9. Port check (High-Concurrency Unified Single Website on Port 3000)
+# 9. Port & loopback safety check (default HOST=127.0.0.1 — local-only, inaccessible from external network)
 export DEPLOYMENT_PROFILE="${DEPLOYMENT_PROFILE:-auto}"
 export MAX_BOT_INSTANCES
 export BOT_WORKERS="${BOT_WORKERS:-4}"
@@ -181,12 +207,21 @@ export FFMPEG_CONCURRENCY="${FFMPEG_CONCURRENCY:-2}"
 export TTS_CONCURRENCY="${TTS_CONCURRENCY:-8}"
 export REDIS_SEMAPHORE_ENABLED="${REDIS_SEMAPHORE_ENABLED:-true}"
 
+HOST_ADDR="${HOST:-$(read_env_val HOST)}"
+HOST_ADDR="${HOST_ADDR:-127.0.0.1}"
 PORT_NUM="${PORT:-$(read_env_val PORT)}"
 PORT_NUM="${PORT_NUM:-3000}"
+
 if command -v ss >/dev/null 2>&1 && ss -ltn "( sport = :$PORT_NUM )" 2>/dev/null | grep -q ":$PORT_NUM"; then
   echo "警告：Port $PORT_NUM 已被其他程式佔用！若無法啟動，請在 .env 設定 PORT=$((PORT_NUM + 1))" >&2
 fi
 
 echo ""
-echo "啟動高併發統一單一網站伺服器 (支援最多 ${MAX_BOT_INSTANCES} 個 Bot 共用高併發語音池) -> http://localhost:${PORT_NUM}"
-npm run dev
+echo "[SECURITY] 監聽位址：${HOST_ADDR}:${PORT_NUM}（預設 127.0.0.1 僅限本機連線，外網無法存取）"
+if [ -f "dist/index.html" ] && [ -x "./node_modules/.bin/tsx" ]; then
+  echo "啟動正式版 Web Voice Bot 伺服器（含「即時通話 Live」）-> http://localhost:${PORT_NUM}"
+  exec env NODE_ENV=production ./node_modules/.bin/tsx server.ts
+else
+  echo "啟動開發版 Web Voice Bot 伺服器 -> http://localhost:${PORT_NUM}"
+  exec npm run dev
+fi
