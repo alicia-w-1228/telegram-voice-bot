@@ -229,7 +229,21 @@ jobs:
 
           SMOKE_KEY="SmokeTest$(printf 'A%.0s' {1..30})"
           printf 'GEMINI_API_KEY="%s"\nALLOWED_USER_IDS="10001"\nHOST="127.0.0.1"\nPORT="3101"\n' "$SMOKE_KEY" > .env
+
+          # Negative security gate test 1: world-readable .env (0644) MUST cause server to refuse startup
+          chmod 644 .env
+          if NODE_ENV=production ./node_modules/.bin/tsx server.ts >/tmp/smoke-bad-perm.log 2>&1; then
+            echo "::error::Server started despite world-readable 0644 .env!" && exit 1
+          fi
+          grep -q 'env_file_permissions' /tmp/smoke-bad-perm.log
+
+          # Negative security gate test 2: non-loopback HOST without WEB_API_TOKEN MUST refuse startup
           chmod 600 .env
+          if HOST=0.0.0.0 NODE_ENV=production ./node_modules/.bin/tsx server.ts >/tmp/smoke-bad-host.log 2>&1; then
+            echo "::error::Server started on 0.0.0.0 without WEB_API_TOKEN!" && exit 1
+          fi
+          grep -q 'non_loopback_missing_web_token' /tmp/smoke-bad-host.log
+
           npm run doctor
 
           NODE_ENV=production ./node_modules/.bin/tsx server.ts >/tmp/smoke-server.log 2>&1 &
@@ -246,6 +260,7 @@ jobs:
           curl -sf http://127.0.0.1:3101/health | grep -q '"status":"ok"'
           curl -sf http://127.0.0.1:3101/ready | grep -q '"python_bridge":true'
           curl -sf http://127.0.0.1:3101/ready | grep -q '"gemini_api_key_state":"ready"'
+          curl -sf http://127.0.0.1:3101/api/security/gate | grep -q '"passed":true'
           curl -sf http://127.0.0.1:3101/ | grep -qi '<html'
           curl -sf http://127.0.0.1:3101/api/bot/challenge | grep -q '"ok":true'
 

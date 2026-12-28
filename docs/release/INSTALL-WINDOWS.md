@@ -34,7 +34,7 @@
 開啟 PowerShell 進到「下載」資料夾，計算 ZIP 的 SHA-256 指紋：
 
 ```powershell
-Get-FileHash .\telegram-voice-bot-v2.0.0-windows.zip -Algorithm SHA256
+Get-FileHash .\telegram-voice-bot-v2.1.0-windows.zip -Algorithm SHA256
 ```
 
 將輸出的 `Hash` 與官方發布頁的 **`SHA256SUMS.txt`** 內對應欄位比對（大小寫不拘），**完全一致**再解壓縮。
@@ -43,8 +43,8 @@ Get-FileHash .\telegram-voice-bot-v2.0.0-windows.zip -Algorithm SHA256
 
 ## 步驟 3：解壓縮並啟動
 
-1. 對 `telegram-voice-bot-v2.0.0-windows.zip` 按右鍵 → **「全部解壓縮」**（建議解壓到不含空白或過長路徑的位置，例如 `C:\Apps\telegram-voice-bot`）。
-2. 進到解壓縮後的 `telegram-voice-bot-v2.0.0-windows` 資料夾，任選以下一種方式啟動：
+1. 對 `telegram-voice-bot-v2.1.0-windows.zip` 按右鍵 → **「全部解壓縮」**（建議解壓到不含空白或過長路徑的位置，例如 `C:\Apps\telegram-voice-bot`）。
+2. 進到解壓縮後的 `telegram-voice-bot-v2.1.0-windows` 資料夾，任選以下一種方式啟動：
    - **最簡單**：直接點兩下 **`Start-Windows.bat`**
    - **或用 PowerShell**：
      ```powershell
@@ -53,13 +53,14 @@ Get-FileHash .\telegram-voice-bot-v2.0.0-windows.zip -Algorithm SHA256
 
 > 若 Windows SmartScreen 顯示「Windows 已保護您的電腦」（因為開源個人專案沒有付費數位簽章），在確認步驟 2 的 SHA-256 吻合後，可點「其他資訊」→「仍要執行」，或改用上方的 PowerShell 指令直接啟動。
 
-首次執行時腳本會依序自動完成：
+首次執行時腳本會依序自動完成並由**系統強制檢核**（任何一項未通過都會拒絕啟動）：
 1. 檢查 Node.js 22+、Python 3.11+、ffmpeg。
 2. 以 `npm ci --ignore-scripts` 安全安裝 Node 相依套件。
 3. 建立獨立虛擬環境 `telegram-voice-bot\.venv` 並以 `--require-hashes` 安裝正式版 Python 套件。
 4. 建立本機 `.env` 並鎖定 NTFS 權限，請你**隱藏輸入 `GEMINI_API_KEY`**。
-5. 請你輸入 **`ALLOWED_USER_IDS`**（輸入你的純數字 Telegram User ID，或任意自訂正整數例如 `10001`；若直接按 Enter 略過，Web Bot 會維持預設拒絕，但「即時通話 Live」仍可使用）。
-6. 直接以內建編譯好的正式前端（`dist\`）啟動伺服器於 `http://localhost:3000`。
+5. 請你輸入 **`ALLOWED_USER_IDS`**（**必填**，輸入你的純數字 Telegram User ID 或自訂正整數，系統會自動拒絕留空或可猜測的範例 ID `123456`）。
+6. 自動執行強制安全驗證（`node scripts/doctor.mjs` + 後端 `SecurityGate`）：若非本機監聽缺少 32 字元以上高強度 `WEB_API_TOKEN`、使用弱密碼、或未完成必要設定，**後端會直接拒絕啟動或回傳 HTTP 403 鎖定操作介面**。
+7. 全部通過後，直接以內建編譯好的正式前端（`dist\`）啟動伺服器於 `http://localhost:3000`。
 
 ---
 
@@ -78,16 +79,18 @@ npm run doctor
 
 ---
 
-## 步驟 5：安全維護提醒（不要做這些事）
+## 步驟 5：後端強制安全閘門說明
 
-- **不要把 `.env` 傳給別人或截圖公開**。
-- **不要隨便把 `HOST` 改成 `0.0.0.0`**：預設 `127.0.0.1` 最安全，只有你這台電腦自己能連；若日後真的要對外開放，請先逐項完成 `docs\SECURITY_CHECKLIST.md`（設定長隨機 `WEB_API_TOKEN` 與 HTTPS 反向代理）。
+系統不再只靠文件提醒，以下規則皆由後端程式碼強制檢核並阻擋：
+- **`HOST` 非 `127.0.0.1` 或開啟 `TRUST_PROXY=1` 但無高強度 `WEB_API_TOKEN`（>= 32 字元隨機）** → 後端拒絕啟動。
+- **未設 `ALLOWED_USER_IDS` 或使用禁用 ID `123456`** → 後端鎖定所有 AI 對話、語音上傳與即時通話（HTTP 403）。
+- **對外公開部署**前另請參考 `docs\SECURITY_CHECKLIST.md` 設定 HTTPS 反向代理。
 
 ---
 
 ## English Quick Steps
 
-1. Verify checksum in PowerShell: `Get-FileHash .\telegram-voice-bot-v2.0.0-windows.zip -Algorithm SHA256` and compare with `SHA256SUMS.txt`.
+1. Verify checksum in PowerShell: `Get-FileHash .\telegram-voice-bot-v2.1.0-windows.zip -Algorithm SHA256` and compare with `SHA256SUMS.txt`.
 2. Extract the ZIP and double-click `Start-Windows.bat` (or run `powershell -NoProfile -ExecutionPolicy Bypass -File .\start-win11.ps1`).
-3. Enter your `GEMINI_API_KEY` (masked input, saved with owner-only NTFS ACL on `.env`) and a numeric `ALLOWED_USER_IDS`.
+3. Enter your `GEMINI_API_KEY` (masked input, saved with owner-only NTFS ACL on `.env`) and a mandatory numeric `ALLOWED_USER_IDS` (non-empty, `123456` rejected). The backend Security Gate automatically blocks startup or AI/voice requests if any mandatory security invariant is unmet.
 4. Open `http://localhost:3000` (bound strictly to `127.0.0.1` by default). Run `npm run doctor` anytime for preflight & security diagnostics.

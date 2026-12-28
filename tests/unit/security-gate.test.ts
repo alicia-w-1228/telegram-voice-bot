@@ -1,0 +1,195 @@
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import {
+  evaluateSecurityGate,
+  isStrongSecretToken,
+  parseValidAllowedUserIds,
+} from '../../server/securityGate.ts';
+
+// Build non-secret synthetic test fixtures at runtime (never look like real keys)
+const SAMPLE_API_VALUE = `SampleRuntimeFixture_${'A'.repeat(20)}`;
+const SAMPLE_STRONG_TOKEN = crypto.randomBytes(32).toString('hex');
+
+function withTempDir(fn: (dir: string) => void): void {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-gate-test-'));
+  try {
+    fn(dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe('Backend Security Gate enforcement', () => {
+  it('validates secret token strength strictly', () => {
+    assert.equal(isStrongSecretToken('short').ok, false);
+    assert.equal(isStrongSecretToken('a'.repeat(40)).ok, false);
+    assert.equal(isStrongSecretToken('password').ok, false);
+    assert.equal(isStrongSecretToken('has space '.repeat(5)).ok, false);
+    assert.equal(isStrongSecretToken(SAMPLE_STRONG_TOKEN).ok, true);
+  });
+
+  it('rejects guessable 123456 allowlist ID and parses valid positive IDs', () => {
+    assert.deepEqual(parseValidAllowedUserIds('123456'), {
+      validIds: [],
+      hasBannedDefault: true,
+      hasInvalidEntries: false,
+    });
+    assert.deepEqual(parseValidAllowedUserIds('10001, 20002'), {
+      validIds: [10001, 20002],
+      hasBannedDefault: false,
+      hasInvalidEntries: false,
+    });
+  });
+
+  it('blocks startup when POSIX .env has group/world permissions (0644) and passes on 0600', () => {
+    if (process.platform === 'win32') return;
+    withTempDir((dir) => {
+      const envFile = path.join(dir, '.env');
+      fs.writeFileSync(envFile, 'HOST="127.0.0.1"\n', { mode: 0o644 });
+      fs.chmodSync(envFile, 0o644);
+
+      const bad = evaluateSecurityGate({
+        host: '127.0.0.1',
+        rootDir: dir,
+        checkGitTrackedEnv: false,
+        env: {
+          GEMINI_API_KEY: SAMPLE_API_VALUE,
+          ALLOWED_USER_IDS: '10001',
+        },
+      });
+      assert.equal(bad.startupPassed, false);
+      assert.equal(bad.passed, false);
+      assert.ok(bad.violations.some((v) => v.id === 'env_file_permissions'));
+
+      fs.chmodSync(envFile, 0o600);
+      const good = evaluateSecurityGate({
+        host: '127.0.0.1',
+        rootDir: dir,
+        checkGitTrackedEnv: false,
+        env: {
+          GEMINI_API_KEY: SAMPLE_API_VALUE,
+          ALLOWED_USER_IDS: '10001',
+        },
+      });
+      assert.equal(good.startupPassed, true);
+      assert.equal(good.passed, true);
+      assert.equal(good.violations.length, 0);
+    });
+  });
+
+  it('blocks startup when HOST is non-loopback or TRUST_PROXY=1 without strong WEB_API_TOKEN', () => {
+    withTempDir((dir) => {
+      const exposed = evaluateSecurityGate({
+        host: '0.0.0.0',
+        rootDir: dir,
+        checkGitTrackedEnv: false,
+        env: {
+          GEMINI_API_KEY: SAMPLE_API_VALUE,
+          ALLOWED_USER_IDS: '10001',
+        },
+      });
+      assert.equal(exposed.startupPassed, false);
+      assert.ok(exposed.violations.some((v) => v.id === 'non_loopback_missing_web_token'));
+
+      const weakToken = evaluateSecurityGate({
+        host: '0.0.0.0',
+        rootDir: dir,
+        checkGitTrackedEnv: false,
+        env: {
+          GEMINI_API_KEY: SAMPLE_API_VALUE,
+          ALLOWED_USER_IDS: '10001',
+          WEB_API_TOKEN: '123456',
+        },
+      });
+      assert.equal(weakToken.startupPassed, false);
+      assert.ok(weakToken.violations.some((v) => v.id === 'weak_web_api_token'));
+
+      const proxyNoToken = evaluateSecurityGate({
+        host: '127.0.0.1',
+        rootDir: dir,
+        checkGitTrackedEnv: false,
+        env: {
+          TRUST_PROXY: '1',
+          GEMINI_API_KEY: SAMPLE_API_VALUE,
+          ALLOWED_USER_IDS: '10001',
+        },
+      });
+      assert.equal(proxyNoToken.startupPassed, false);
+      assert.ok(proxyNoToken.violations.some((v) => v.id === 'trust_proxy_missing_web_token'));
+
+      const botGuardOff = evaluateSecurityGate({
+        host: '0.0.0.0',
+        rootDir: dir,
+        checkGitTrackedEnv: false,
+        env: {
+          GEMINI_API_KEY: SAMPLE_API_VALUE,
+          ALLOWED_USER_IDS: '10001',
+          WEB_API_TOKEN: SAMPLE_STRONG_TOKEN,
+          BOT_GUARD_ENABLED: 'false',
+        },
+      });
+      assert.equal(botGuardOff.startupPassed, false);
+      assert.ok(botGuardOff.violations.some((v) => v.id === 'non_loopback_bot_guard_disabled'));
+
+      const securedRemote = evaluateSecurityGate({
+        host: '0.0.0.0',
+        rootDir: dir,
+        checkGitTrackedEnv: false,
+        env: {
+          GEMINI_API_KEY: SAMPLE_API_VALUE,
+          ALLOWED_USER_IDS: '10001',
+          WEB_API_TOKEN: SAMPLE_STRONG_TOKEN,
+          APP_URL: 'https://voice.example.com',
+        },
+      });
+      assert.equal(securedRemote.startupPassed, true);
+      assert.equal(securedRemote.passed, true);
+    });
+  });
+
+  it('blocks runtime execution when ALLOWED_USER_IDS or GEMINI_API_KEY is missing or HTTP APP_URL is used remotely', () => {
+    withTempDir((dir) => {
+      const missingAllowlist = evaluateSecurityGate({
+        host: '127.0.0.1',
+        rootDir: dir,
+        checkGitTrackedEnv: false,
+        env: {
+          GEMINI_API_KEY: SAMPLE_API_VALUE,
+        },
+      });
+      assert.equal(missingAllowlist.startupPassed, true);
+      assert.equal(missingAllowlist.passed, false);
+      assert.ok(missingAllowlist.violations.some((v) => v.id === 'allowed_user_ids_missing'));
+
+      const bannedDefault = evaluateSecurityGate({
+        host: '127.0.0.1',
+        rootDir: dir,
+        checkGitTrackedEnv: false,
+        env: {
+          GEMINI_API_KEY: SAMPLE_API_VALUE,
+          ALLOWED_USER_IDS: '123456',
+        },
+      });
+      assert.equal(bannedDefault.startupPassed, false);
+      assert.ok(bannedDefault.violations.some((v) => v.id === 'banned_default_user_id'));
+
+      const insecureHttpRemote = evaluateSecurityGate({
+        host: '0.0.0.0',
+        rootDir: dir,
+        checkGitTrackedEnv: false,
+        env: {
+          GEMINI_API_KEY: SAMPLE_API_VALUE,
+          ALLOWED_USER_IDS: '10001',
+          WEB_API_TOKEN: SAMPLE_STRONG_TOKEN,
+          APP_URL: 'http://public.example.com',
+        },
+      });
+      assert.equal(insecureHttpRemote.passed, false);
+      assert.ok(insecureHttpRemote.violations.some((v) => v.id === 'non_loopback_insecure_app_url'));
+    });
+  });
+});

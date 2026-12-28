@@ -54,6 +54,7 @@ export interface LiveVoiceProxyDeps {
   screenUserText: (raw: string) => { blocked: boolean; sanitizedText: string };
   log: (level: 'INFO' | 'WARN' | 'ERROR', message: string, extra?: Record<string, unknown>) => void;
   maskIp: (ip: string) => string;
+  checkSecurityGate?: () => { passed: boolean; message?: string };
   maxConcurrentSessions?: number;
   upstreamFactory?: (url: string, apiKey: string) => UpstreamWebSocketLike;
 }
@@ -379,6 +380,19 @@ export class GeminiLiveVoiceManager {
     if (!isSameOriginUpgrade(req)) {
       rejectUpgrade(socket, 403, 'Forbidden', 'Cross-origin WebSocket upgrade rejected.');
       return true;
+    }
+
+    if (this.deps.checkSecurityGate) {
+      const gate = this.deps.checkSecurityGate();
+      if (!gate.passed) {
+        rejectUpgrade(
+          socket,
+          403,
+          'Forbidden',
+          gate.message || 'Backend security gate failed; live voice upgrade blocked.'
+        );
+        return true;
+      }
     }
 
     const protocols = parseWebSocketProtocols(req.headers['sec-websocket-protocol']);

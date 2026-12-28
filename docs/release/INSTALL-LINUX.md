@@ -31,34 +31,35 @@ sudo apt update && sudo apt install -y python3 python3-venv ffmpeg curl
 
 ## 步驟 2：驗證下載檔案的 SHA-256（防竄改）
 
-將 `telegram-voice-bot-v2.0.0-linux.tar.gz` 與 `SHA256SUMS.txt` 放在同一個資料夾，執行：
+將 `telegram-voice-bot-v2.1.0-linux.tar.gz` 與 `SHA256SUMS.txt` 放在同一個資料夾，執行：
 
 ```bash
 sha256sum -c SHA256SUMS.txt --ignore-missing
 ```
 
-看到 `telegram-voice-bot-v2.0.0-linux.tar.gz: OK` 代表檔案完整無竄改。
+看到 `telegram-voice-bot-v2.1.0-linux.tar.gz: OK` 代表檔案完整無竄改。
 
 ---
 
 ## 步驟 3：解壓縮並啟動
 
 ```bash
-tar -xzf telegram-voice-bot-v2.0.0-linux.tar.gz
-cd telegram-voice-bot-v2.0.0-linux
+tar -xzf telegram-voice-bot-v2.1.0-linux.tar.gz
+cd telegram-voice-bot-v2.1.0-linux
 chmod +x ./start-linux.sh
 ./start-linux.sh
 ```
 
-首次執行時腳本會依序自動完成：
+首次執行時腳本會依序自動完成並由**系統強制檢核**（任何一項未通過都會拒絕啟動）：
 1. 檢查 Node.js 22+、Python 3.11+、ffmpeg。
 2. 以 `npm ci --ignore-scripts` 安全安裝 Node 相依套件。
 3. 建立獨立虛擬環境 `telegram-voice-bot/.venv` 並以 `--require-hashes` 安裝正式版 Python 套件。
 4. 建立本機 `.env`（`chmod 600`），請你**隱藏輸入 `GEMINI_API_KEY`**。
-5. 請你輸入 **`ALLOWED_USER_IDS`**（輸入你的純數字 Telegram User ID，或任意自訂正整數例如 `10001`；若直接按 Enter 略過，Web Bot 會維持預設拒絕，但「即時通話 Live」仍可使用）。
-6. 直接以內建編譯好的正式前端（`dist/`）啟動伺服器於 `http://localhost:3000`。
+5. 請你輸入 **`ALLOWED_USER_IDS`**（**必填**，輸入你的純數字 Telegram User ID 或自訂正整數，系統會自動拒絕留空或可猜測的範例 ID `123456`）。
+6. 自動執行強制安全驗證（`node scripts/doctor.mjs` + 後端 `SecurityGate`）：若 `.env` 權限非 `600`、非本機監聽缺少 32 字元以上高強度 `WEB_API_TOKEN`、或 `.env` 被 Git 追蹤，**後端會直接拒絕啟動或回傳 HTTP 403 鎖定操作介面**。
+7. 全部通過後，直接以內建編譯好的正式前端（`dist/`）啟動伺服器於 `http://localhost:3000`。
 
-> **低記憶體（<= 1 GB RAM）VPS 說明**：若偵測到主機可用記憶體 <= 1 GB，腳本會自動切換為 **1C/1G 保護模式**，僅啟動單一低耗能 Telegram Bot（請先設定 `telegram-voice-bot/.env`）。
+> **低記憶體（<= 1 GB RAM）VPS 說明**：若偵測到主機可用記憶體 <= 1 GB，腳本會自動切換為 **1C/1G 保護模式**，僅啟動單一低耗能 Telegram Bot（請先設定 `telegram-voice-bot/.env` 並確保 `chmod 600`）。
 
 ---
 
@@ -77,10 +78,13 @@ npm run doctor
 
 ---
 
-## 步驟 5：安全維護提醒（不要做這些事）
+## 步驟 5：後端強制安全閘門說明
 
-- **不要把 `.env` 傳給別人或截圖公開**。
-- **不要隨便把 `HOST` 改成 `0.0.0.0`**：只有當你真的需要從別台裝置遠端連線時才修改，而且修改前**必須**先在 `.env` 設定 32 位元組隨機 `WEB_API_TOKEN`（例如 `openssl rand -hex 32`）並掛載 HTTPS 反向代理，詳見 `docs/SECURITY_CHECKLIST.md`。
+系統不再只靠文件提醒，以下規則皆由後端程式碼強制檢核並阻擋：
+- **`.env` 權限非 `600`** → 後端拒絕啟動（exit 1）與執行期攔截（HTTP 403）。
+- **`HOST` 非 `127.0.0.1` 或開啟 `TRUST_PROXY=1` 但無高強度 `WEB_API_TOKEN`（>= 32 字元隨機）** → 後端拒絕啟動。
+- **未設 `ALLOWED_USER_IDS` 或使用禁用 ID `123456`** → 後端鎖定所有 AI 對話、語音上傳與即時通話（HTTP 403）。
+- **對外公開部署**前另請參考 `docs/SECURITY_CHECKLIST.md` 設定 HTTPS 反向代理。
 
 ---
 
@@ -89,9 +93,9 @@ npm run doctor
 1. Verify checksum: `sha256sum -c SHA256SUMS.txt --ignore-missing`
 2. Extract & run:
    ```bash
-   tar -xzf telegram-voice-bot-v2.0.0-linux.tar.gz
-   cd telegram-voice-bot-v2.0.0-linux
+   tar -xzf telegram-voice-bot-v2.1.0-linux.tar.gz
+   cd telegram-voice-bot-v2.1.0-linux
    chmod +x ./start-linux.sh && ./start-linux.sh
    ```
-3. Enter your `GEMINI_API_KEY` (masked input, saved with `chmod 600 .env`) and a numeric `ALLOWED_USER_IDS`.
+3. Enter your `GEMINI_API_KEY` (masked input, saved with `chmod 600 .env`) and a mandatory numeric `ALLOWED_USER_IDS` (non-empty, `123456` rejected). The backend Security Gate automatically blocks startup or AI/voice requests if any mandatory security invariant is unmet.
 4. Open `http://localhost:3000` (bound strictly to `127.0.0.1` by default). Run `npm run doctor` anytime for preflight & security diagnostics.

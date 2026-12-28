@@ -88,8 +88,8 @@ flowchart LR
 
 Download the verified release archive for your OS from [**GitHub Releases**](https://github.com/alicia-w-1228/telegram-voice-bot/releases/latest) (each package includes pre-built `dist/`, `INSTALL.md`, `SHA256SUMS.txt`, and CycloneDX SBOMs):
 
-- **Windows 11 / 10**: Download `telegram-voice-bot-v2.0.0-windows.zip` + `SHA256SUMS.txt` → verify `Get-FileHash .\telegram-voice-bot-v2.0.0-windows.zip -Algorithm SHA256` → extract → double-click **`Start-Windows.bat`** (or run `powershell -NoProfile -ExecutionPolicy Bypass -File .\start-win11.ps1`). Full guide: [`docs/release/INSTALL-WINDOWS.md`](docs/release/INSTALL-WINDOWS.md).
-- **Linux / macOS**: Download `telegram-voice-bot-v2.0.0-linux.tar.gz` + `SHA256SUMS.txt` → verify `sha256sum -c SHA256SUMS.txt --ignore-missing` → extract → run `chmod +x ./start-linux.sh && ./start-linux.sh`. Full guide: [`docs/release/INSTALL-LINUX.md`](docs/release/INSTALL-LINUX.md).
+- **Windows 11 / 10**: Download `telegram-voice-bot-v2.1.0-windows.zip` + `SHA256SUMS.txt` → verify `Get-FileHash .\telegram-voice-bot-v2.1.0-windows.zip -Algorithm SHA256` → extract → double-click **`Start-Windows.bat`** (or run `powershell -NoProfile -ExecutionPolicy Bypass -File .\start-win11.ps1`). Full guide: [`docs/release/INSTALL-WINDOWS.md`](docs/release/INSTALL-WINDOWS.md).
+- **Linux / macOS**: Download `telegram-voice-bot-v2.1.0-linux.tar.gz` + `SHA256SUMS.txt` → verify `sha256sum -c SHA256SUMS.txt --ignore-missing` → extract → run `chmod +x ./start-linux.sh && ./start-linux.sh`. Full guide: [`docs/release/INSTALL-LINUX.md`](docs/release/INSTALL-LINUX.md).
 
 ### Option 2: Docker Compose (Zero Local Runtime Setup)
 

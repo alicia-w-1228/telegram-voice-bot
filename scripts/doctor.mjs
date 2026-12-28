@@ -202,29 +202,73 @@ async function main() {
     pass('GEMINI_API_KEY 格式檢查', '已設定且非範例佔位字（已遮罩不顯示）');
   }
 
+  // 5a. POSIX .env permission enforcement (must be 0600 or stricter)
+  if (!IS_WIN && fs.existsSync(envPath)) {
+    const stat = fs.statSync(envPath);
+    if ((stat.mode & 0o077) !== 0) {
+      const octal = (stat.mode & 0o777).toString(8).padStart(4, '0');
+      fail(
+        '.env 檔案權限過寬',
+        `目前權限為 ${octal}（同主機其他帳號可能讀到金鑰）`,
+        '請立刻執行：chmod 600 .env'
+      );
+    } else {
+      pass('.env 檔案權限檢查', '僅目前使用者可讀寫 (0600)');
+    }
+  }
+
   const allowIds = (process.env.ALLOWED_USER_IDS || envMap.ALLOWED_USER_IDS || '').trim();
-  if (allowIds) {
+  const parsedIds = allowIds
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => /^[1-9]\d*$/.test(s));
+  if (parsedIds.includes('123456')) {
+    fail(
+      'ALLOWED_USER_IDS 包含禁用的範例預設 ID (123456)',
+      '禁止使用公開可猜測的範例 ID 作為存取白名單',
+      '請將 .env 中的 ALLOWED_USER_IDS 改為你專屬的純數字 Telegram ID 或自訂正整數'
+    );
+  } else if (parsedIds.length > 0) {
     pass('ALLOWED_USER_IDS 白名單', '已設定（預設拒絕未知來源）');
   } else {
-    warn(
+    fail(
       'ALLOWED_USER_IDS 尚未設定',
-      '基於安全預設拒絕所有 Web Bot / Telegram Bot 對話（即時通話 Live 仍可於本機使用）',
-      '在 .env 填入 ALLOWED_USER_IDS="你的純數字ID" 後重啟即可使用 Web Bot'
+      '後端強制 fail-closed：未設定至少一個有效的純數字 ID 前，系統禁止執行 AI 與語音通話',
+      '請在 .env 填入 ALLOWED_USER_IDS="你的純數字ID"（例如你的 Telegram ID 或自訂正整數）'
     );
   }
 
   const hostAddr = (process.env.HOST || envMap.HOST || '127.0.0.1').trim();
   const webToken = (process.env.WEB_API_TOKEN || envMap.WEB_API_TOKEN || '').trim();
+  const adminToken = (process.env.ADMIN_API_TOKEN || envMap.ADMIN_API_TOKEN || '').trim();
+  const trustProxy = ['1', 'true'].includes((process.env.TRUST_PROXY || envMap.TRUST_PROXY || '').trim().toLowerCase());
   const isLoopbackHost = hostAddr === '127.0.0.1' || hostAddr === 'localhost' || hostAddr === '::1';
-  if (isLoopbackHost) {
-    pass('網路監聽位址安全', `僅綁定本機 (${hostAddr})，外部網路無法直接連線`);
-  } else if (webToken.length >= 24) {
-    pass('網路監聽位址安全', `監聽 ${hostAddr}，已設定 WEB_API_TOKEN 保護`);
-  } else {
+  const isStrongToken = (t) =>
+    t.length >= 32 && !/\s/.test(t) && !PLACEHOLDER_RE.test(t) && new Set(t).size >= 10;
+
+  if ((!isLoopbackHost || trustProxy) && !webToken) {
     fail(
-      '非本機監聽卻未設定強韌 WEB_API_TOKEN',
-      `HOST=${hostAddr} 暴露於非本機介面且缺少足夠長度的 WEB_API_TOKEN`,
-      '本機使用請將 HOST 改回 127.0.0.1；若需對外請設定 32 位元組以上隨機 WEB_API_TOKEN 並搭配 HTTPS 反向代理'
+      '非本機或代理環境缺少 WEB_API_TOKEN',
+      `HOST=${hostAddr}, TRUST_PROXY=${trustProxy ? '1' : '0'} 禁止在無強韌權杖下啟動`,
+      '本機使用請將 HOST 設為 127.0.0.1；若需對外請執行 openssl rand -hex 32 並寫入 WEB_API_TOKEN'
+    );
+  } else if (webToken && !isStrongToken(webToken)) {
+    fail(
+      'WEB_API_TOKEN 強度不足',
+      `長度不足 32 字元、含空白或變化度過低`,
+      '請執行 openssl rand -hex 32 產生至少 32 字元的高熵隨機權杖'
+    );
+  } else if (isLoopbackHost && !trustProxy) {
+    pass('網路監聽位址安全', `僅綁定本機 (${hostAddr})，外部網路無法直接連線`);
+  } else {
+    pass('網路監聽位址安全', `監聽 ${hostAddr}，已設定高強度 WEB_API_TOKEN 保護`);
+  }
+
+  if (adminToken && !isStrongToken(adminToken)) {
+    fail(
+      'ADMIN_API_TOKEN 強度不足',
+      '長度不足 32 字元、含空白或變化度過低',
+      '請執行 openssl rand -hex 32 產生至少 32 字元的高熵隨機權杖'
     );
   }
 

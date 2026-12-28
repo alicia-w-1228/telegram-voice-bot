@@ -5,6 +5,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-28
+
+### Added
+- **Backend-Enforced Fail-Closed Security Gate (`server/securityGate.ts`, `GET /api/security/gate`, `src/components/SecurityGatePanel.tsx`)**:
+  - **Startup Hard Block (exit 1)**: Server refuses to start if `.env` has group/world permissions on POSIX (`!= 0600`), if `.env` is tracked by Git, if `HOST` is non-loopback or `TRUST_PROXY=1` without a strong 32+ char high-entropy `WEB_API_TOKEN`, if `WEB_API_TOKEN`/`ADMIN_API_TOKEN` is weak, if `BOT_GUARD_ENABLED=false` on non-loopback/proxied hosts, if `GEMINI_API_KEY` is a placeholder, or if `ALLOWED_USER_IDS` contains the banned guessable ID `123456`.
+  - **Runtime Backend Blocking (HTTP 403)**: Protected AI/voice endpoints (`/api/bot/chat`, `/api/bot/voice`, `/api/bot/voice-stream`, `/api/bot/live-ticket`, `/api/bot/live-ws`) enforce the backend security gate on every request (including mandatory `ALLOWED_USER_IDS` and HTTPS `APP_URL` for remote hosts), and the Web UI locks the console behind `SecurityGatePanel` until the backend gate passes.
+  - **Enforced Launchers & Python Preflight**: `start-linux.sh`, `start-win11.ps1`, `scripts/doctor.mjs`, and `telegram-voice-bot/main.py` now hard-fail if mandatory security invariants are unmet (no skipping `ALLOWED_USER_IDS`, strict `.env` `0600` check on POSIX).
+  - **Tests & Negative Release Smoke Tests**: Added `tests/unit/security-gate.test.ts`, Python preflight security gate tests in `telegram-voice-bot/tests/test_main.py`, and negative startup-refusal checks in `.github/workflows/release.yml`.
+
 ## [2.0.0] - 2026-12-28
 
 ### Added

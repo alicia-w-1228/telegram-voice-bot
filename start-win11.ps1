@@ -147,21 +147,25 @@ $existingAllowlist = Get-EnvValue ".env" "ALLOWED_USER_IDS"
 if ([string]::IsNullOrWhiteSpace($existingAllowlist)) {
     $existingAllowlist = $env:ALLOWED_USER_IDS
 }
-if ([string]::IsNullOrWhiteSpace($existingAllowlist)) {
+$hasBannedDefault = (",$existingAllowlist," -match ",123456,")
+if ([string]::IsNullOrWhiteSpace($existingAllowlist) -or $hasBannedDefault) {
     Write-Output ""
-    Write-Output "尚未設定 ALLOWED_USER_IDS（安全預設拒絕所有未知來源）。"
-    Write-Output "請輸入允許使用 Web Bot 的純數字使用者 ID（例如你的 Telegram User ID，或自訂本機專用正整數；直接按 Enter 可略過，維持預設拒絕）："
+    Write-Output "安全必要項目：尚未設定有效的 ALLOWED_USER_IDS（禁止留空或使用範例 ID 123456）。"
+    Write-Output "請輸入允許使用的純數字使用者 ID（例如你的 Telegram User ID，或自訂本機專用正整數；多人以逗號分隔）："
     $inputIds = (Read-Host "ALLOWED_USER_IDS").Trim() -replace "\s+", ""
-    if (-not [string]::IsNullOrWhiteSpace($inputIds)) {
-        if ($inputIds -match "^[1-9][0-9]*(,[1-9][0-9]*)*$") {
-            Set-EnvValue ".env" "ALLOWED_USER_IDS" $inputIds
-            Write-Output "[OK] 已將白名單寫入本機 .env"
-        } else {
-            Write-Warning "格式必須為正整數（多人以逗號分隔），本次略過，維持預設拒絕。"
-        }
-    } else {
-        Write-Output "[INFO] ALLOWED_USER_IDS 維持空白（預設拒絕 Web Bot 請求；「即時通話 Live」仍可於本機使用）。"
+    if ([string]::IsNullOrWhiteSpace($inputIds) -or ($inputIds -notmatch "^[1-9][0-9]*(,[1-9][0-9]*)*$") -or (",$inputIds," -match ",123456,")) {
+        Write-Error "ALLOWED_USER_IDS 必須為有效正整數（不可留空、不可為 123456）。安全驗證未通過，拒絕啟動。"
     }
+    Set-EnvValue ".env" "ALLOWED_USER_IDS" $inputIds
+    Write-Output "[OK] 已將白名單寫入本機 .env"
+}
+
+# 7b. Mandatory security gate check before starting server (fail-closed)
+Write-Output ""
+Write-Output "=== 執行啟動前強制安全驗證 (node scripts/doctor.mjs) ==="
+& node scripts/doctor.mjs
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "必要安全驗證未通過，系統已中止啟動。請依上方提示修正後重試。"
 }
 
 # 8. Port & loopback safety check
