@@ -14,8 +14,9 @@ concurrency:
 
 jobs:
   review:
-    # Defense-in-depth: skip untrusted fork PRs so malicious diffs cannot trigger AI actions
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    # Defense-in-depth: skip fork PRs and Dependabot PRs. Dependabot receives a read-only
+    # GITHUB_TOKEN, so this write-capable review job cannot post comments/reviews for it.
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     # Normally finishes in 1-4 min; cap at 15 so a hang can't hold the runner (default is 6h).
     timeout-minutes: 15
