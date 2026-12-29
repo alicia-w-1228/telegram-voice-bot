@@ -86,10 +86,10 @@ flowchart LR
 
 ### 方式 1：直接下載官方發行版（最簡單 — 分 Windows 與 Linux 兩個版本）
 
-前往 [**GitHub Releases 發行頁**](https://github.com/alicia-w-1228/telegram-voice-bot/releases/latest) 下載對應作業系統的壓縮包（皆含預先編譯的 `dist/`、專屬 `INSTALL.md`、`SHA256SUMS.txt` 與 CycloneDX SBOM）：
+前往 [**GitHub Releases 發行頁**](https://github.com/alicia-w-1228/telegram-voice-bot/releases/latest) 下載對應作業系統的壓縮包（皆含預先編譯的 `dist/`、專屬 `INSTALL.md`、`docs/USER_GUIDE_VISUAL.md`、`SHA256SUMS.txt` 與 CycloneDX SBOM）：
 
-- **Windows 11 / 10**：下載 `telegram-voice-bot-v2.1.0-windows.zip` 與 `SHA256SUMS.txt` → 在 PowerShell 執行 `Get-FileHash .\telegram-voice-bot-v2.1.0-windows.zip -Algorithm SHA256` 核對雜湊 → 解壓後點兩下 **`Start-Windows.bat`**（或執行 `powershell -NoProfile -ExecutionPolicy Bypass -File .\start-win11.ps1`）。完整步驟：[`docs/release/INSTALL-WINDOWS.md`](docs/release/INSTALL-WINDOWS.md)。
-- **Linux / macOS**：下載 `telegram-voice-bot-v2.1.0-linux.tar.gz` 與 `SHA256SUMS.txt` → 執行 `sha256sum -c SHA256SUMS.txt --ignore-missing` 核對雜湊 → 解壓後執行 `chmod +x ./start-linux.sh && ./start-linux.sh`。完整步驟：[`docs/release/INSTALL-LINUX.md`](docs/release/INSTALL-LINUX.md)。
+- **Windows 11 / 10**：下載 `telegram-voice-bot-v2.2.0-windows.zip` 與 `SHA256SUMS.txt` → 在 PowerShell 執行 `Get-FileHash .\telegram-voice-bot-v2.2.0-windows.zip -Algorithm SHA256` 核對雜湊 → 解壓後點兩下 **`Start-Windows.bat`**（或執行 `powershell -NoProfile -ExecutionPolicy Bypass -File .\start-win11.ps1`）。完整步驟：[`docs/release/INSTALL-WINDOWS.md`](docs/release/INSTALL-WINDOWS.md)。
+- **Linux / macOS**：下載 `telegram-voice-bot-v2.2.0-linux.tar.gz` 與 `SHA256SUMS.txt` → 執行 `sha256sum -c SHA256SUMS.txt --ignore-missing` 核對雜湊 → 解壓後執行 `chmod +x ./start-linux.sh && ./start-linux.sh`。完整步驟：[`docs/release/INSTALL-LINUX.md`](docs/release/INSTALL-LINUX.md)。
 
 ### 方式 2：Docker Compose（免本機環境安裝）
 
@@ -176,11 +176,11 @@ cp .env.example .env && chmod 600 .env
 - **TTS**：微軟 **Edge-TTS**（免費免金鑰）、**OpenAI TTS**、地端 **Piper** 與 **Gemini TTS**，失敗時自動降級為純文字回覆。
 
 ### 縱深防禦安全架構
-- **跨語言單一來源 Prompt Injection 防護**：Python 與 TypeScript 共用同一份規則檔（[`injection_rules.json`](telegram-voice-bot/bot/injection_rules.json)），具備 Unicode NFKC 正規化、隱藏／雙向控制字元清除、`<user_message>` 邊界隔離與輸出機密遮罩（`AIza...`、`ghp_...`、`sk-...`、PEM 私鑰）。
-- **BotGuard 與即時通話 WebSocket 驗證**：AES-256-GCM 綁定 IP/UA 短期權杖、SHA-256 Proof-of-Work 驗證、蜜罐陷阱、突發頻率偵測；即時通話採用 **30 秒單次使用、綁定 IP 的通行證**（`POST /api/bot/live-ticket` + `Sec-WebSocket-Protocol` + 同源 `Origin` 驗證），確保 `GEMINI_API_KEY` 絕不離開伺服器。
-- **預設拒絕存取控制（Fail-Closed）**：`ALLOWED_USER_IDS` 留空即拒絕所有請求；非本機直連或經反向代理的 Web 請求強制要求 `WEB_API_TOKEN`；管理端點支援 `ADMIN_API_TOKEN`。
-- **零機密日誌**：結構化 JSON 日誌器會遞迴遮蔽訊息與巢狀欄位中的金鑰與憑證。
-- **部署前安全基線**：將服務開放至本機以外環境前，請先逐項確認 [部署前安全與維運自我檢查清單](docs/SECURITY_CHECKLIST.md)。
+- **跨語言單一來源 Prompt Injection 防護**：Python 與 TypeScript 共用同一份規則檔（[`injection_rules.json`](telegram-voice-bot/bot/injection_rules.json)），具備 Unicode NFKC 正規化、隱藏／雙向控制字元清除、`<user_message>` 邊界隔離、參數竄改型別防禦（`server/voiceInputGuard.ts`），以及輸出與日誌機密遮罩（`AIza...`、`ghp_...`、`sk-...`、Telegram Bot Token、`redis://` 密碼與 PEM 私鑰）。
+- **後端強制安全閘道（Fail-Closed Security Gate：`server/securityGate.ts`）**：若 POSIX `.env` 權限非 `0600`、`.env` 被 Git 追蹤、非本機或反向代理未設 32 字元以上高強度 `WEB_API_TOKEN`、或包含禁用 ID `123456`，啟動直接拒絕（`exit 1`）；執行期於 AI／語音／即時通話端點回傳 `HTTP 403` 並鎖定操作畫面。
+- **BotGuard、雙層速率限制與即時通話 WebSocket 驗證**：全站非 `/health` 路由掛載標準 `express-rate-limit`、AES-256-GCM 綁定 IP/UA 短期權杖、SHA-256 Proof-of-Work 驗證、蜜罐陷阱；即時通話採用 **30 秒單次使用、綁定 IP 的通行證**（`POST /api/bot/live-ticket` + `Sec-WebSocket-Protocol` + 同源 `Origin` 驗證），確保 `GEMINI_API_KEY` 絕不離開伺服器。
+- **預設介面去敏遮罩與零機密日誌**：介面預設遮罩 `ALLOWED_USER_IDS`、對話 `ID`、氣泡 `uid=***` 與 Redis 端點（`local-redis` / `remote-redis (masked)`）；結構化 JSON 日誌器會遞迴遮蔽所有憑證。
+- **部署前基線與待辦追蹤**：上線前請核對 [部署前安全與維運自我檢查清單](docs/SECURITY_CHECKLIST.md)，追蹤中的改進與規劃見 [專案待辦清單（docs/TODO.md）](docs/TODO.md)。
 
 ### 內建可觀測性與合規稽核
 - **健康與指標端點**：`/health`（存活檢查）、`/ready`（快取式就緒檢查）、`/metrics`（Prometheus v0.0.4 格式）與即時監控圖表。

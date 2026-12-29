@@ -89,7 +89,7 @@ Run:
 | `REDIS_URL` | `redis://127.0.0.1:6379/0` | Redis for daily quotas |
 | `DAILY_REQUEST_LIMIT` | `50` | Requests per user per day |
 | `TIMEZONE` | `Asia/Taipei` | Timezone for daily quota reset |
-| `MAX_VOICE_BYTES` | `10485760` | Max voice message size (10 MB) |
+| `MAX_VOICE_BYTES` | `5242880` (Tier-1) / `10485760` (Tier-2) | Tier-adaptive max voice message size (5 MB on 1C/1G, 10 MB on Tier-2) |
 | `TMP_DIR` | (see `bot/config.py`) | Temp directory for voice/TTS files |
 | `STATE_DIR` | (see `bot/config.py`) | Directory for `bot.lock` (override under `ProtectHome=true`) |
 | `BOT_WORKERS` | (see `bot/config.py`) | Worker pool size (keep 1 on low RAM) |
@@ -102,8 +102,8 @@ Run:
 
 ```
 main.py
-  ├── --check    → preflight validation (env vars, dirs, ffmpeg)
-  ├── post_init  → clean stale TMP_DIR files + start WorkerPool
+  ├── --check    → preflight validation (env vars, .env 0600, banned ID 123456, dirs, ffmpeg)
+  ├── post_init  → clean stale TMP_DIR files + start WorkerPool + ObservabilityServer
   ├── post_stop  → drain WorkerPool (15s) + close clients + release lock
   └── run_polling (concurrent_updates=1, catches InvalidToken/TelegramError safely)
 
@@ -126,19 +126,21 @@ bot/whisper.py
   └── transcribe()   — Whisper-compatible STT with file streaming + retry
 
 bot/redis_client.py
-  └── check_daily_quota() — Lua INCR + EXPIRE, fail-open
+  ├── check_daily_quota() / refund_daily_quota() — Lua check-before-INCR + EXPIRE, fail-open
+  ├── check_redis_health()                       — read-only PING health check (zero quota mutation)
+  └── DistributedLeaseSemaphore                  — ZSET lease using Redis server TIME + watchdog
 
 bot/retry.py
-  └── request_with_retry() — 429/5xx backoff, Retry-After support
+  └── request_with_retry() — 429/5xx equal-jitter backoff, Retry-After support
 ```
 
 ## Security
 
-- `.env` is never committed; keep permissions `600`
-- API keys are redacted from logs via `TokenRedactingFormatter`, and startup
-  `InvalidToken` errors are caught before Python prints unredacted tracebacks
+- `.env` is never committed; POSIX permissions `0600` and banned guessable ID `123456` are enforced at startup in `main.py`
+- API keys are redacted from logs via `TokenRedactingFormatter` / `JsonTokenRedactingFormatter`, and startup `InvalidToken` errors are caught before Python prints unredacted tracebacks
 - Allowlist defaults to deny-all
-- Voice files capped at 10 MB to prevent abuse
+- Voice files capped at 5 MB (Tier-1 1C/1G) or 10 MB (Tier-2) to prevent abuse
+- Observability HTTP server enforces `Semaphore(32)`, 16 KB readline cap, 2.0s total header deadline (Slowloris defense), and `X-Content-Type-Options: nosniff`
 - Redis quota failures fail-open (bot stays up, but no quota enforcement during outage)
 
 ## Development
@@ -163,9 +165,10 @@ mypy bot/ main.py --ignore-missing-imports
 
 ## Runtime Verification Status
 
-Verified on Linux (Python 3.11.2, `ffmpeg`/`ffprobe` installed, Redis stopped to exercise fail-open):
+Verified on Linux (Python 3.11 & 3.12, `ffmpeg`/`ffprobe` installed, Redis stopped to exercise fail-open):
 
-- **Initial test baseline**: `pytest` 115 passed (70% coverage), `ruff check`, `ruff format --check`, and `mypy` passed; live smoke tests confirmed Redis fail-open, async TTS synthesis, and `ffmpeg` MP3 concatenation.
+- **Current test baseline (`v2.2.0`)**: `pytest` **394 passed (89% coverage)**, `ruff check`, `ruff format --check`, `mypy`, `bandit` (0 issues), and `lizard` (CCN <= 10) all green in CI.
+- **Initial test baseline (historical)**: `pytest` 115 passed (70% coverage); live smoke tests confirmed Redis fail-open, async TTS synthesis, and `ffmpeg` MP3 concatenation.
 - **Runtime defects found & fixed**:
   - `main.py`: Unhandled `InvalidToken` printed the raw `TELEGRAM_BOT_TOKEN` to `stderr` via Python traceback and bypassed lock release; now caught, logged cleanly, and always releases the lock.
   - `main.py` / `bot/config.py`: Import-time `int()` parsing of `BOT_WORKERS` / `CONCURRENT_UPDATES` and import-time `Path.home()` directory creation could crash on empty env vars or systemd `ProtectHome=true`; now parsed via `get_positive_int`, configurable via `STATE_DIR`, created lazily at startup, and verified with `--check`.
