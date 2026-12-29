@@ -300,7 +300,8 @@ export function buildSupplierRiskInventory(): SupplierInventoryItem[] {
       configured: Boolean((process.env.REDIS_URL || 'redis://127.0.0.1:6379/0').trim()),
       credentialEnvNames: ['REDIS_URL'],
       endpointSummary: (() => {
-        const raw = (process.env.REDIS_URL || 'redis://127.0.0.1:6379/0').trim();
+        const configuredUrl = (process.env.REDIS_URL ?? '').trim();
+        const raw = configuredUrl !== '' ? configuredUrl : 'redis://127.0.0.1:6379/0';
         try {
           const h = new URL(raw).hostname.toLowerCase();
           return h === '127.0.0.1' || h === 'localhost' || h === '::1'
