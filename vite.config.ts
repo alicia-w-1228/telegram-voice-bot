@@ -3,8 +3,10 @@ import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
+import {shouldDisableViteHmr} from './server/runtimeHost.mjs';
 
 export default defineConfig(() => {
+  const disableHmr = shouldDisableViteHmr(process.env);
   return {
     plugins: [
       react(),
@@ -65,11 +67,9 @@ export default defineConfig(() => {
             })()
           : []),
       ],
-      // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modify—file watching is disabled to prevent flickering during agent edits.
-      hmr: process.env.DISABLE_HMR !== 'true',
-      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
-      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      // HMR is disabled when DISABLE_HMR=true or in AI Studio preview proxy environments (Issue #133).
+      hmr: !disableHmr,
+      watch: disableHmr ? null : {},
     },
   };
 });

@@ -47,7 +47,11 @@ import {
   resolveLiveModel,
 } from './server/live/geminiLiveProxy.ts';
 import { evaluateSecurityGate } from './server/securityGate.ts';
-import { isCloudHostedRuntime, resolveListenHost } from './server/runtimeHost.mjs';
+import {
+  isCloudHostedRuntime,
+  resolveListenHost,
+  shouldDisableViteHmr,
+} from './server/runtimeHost.mjs';
 import {
   extractStrictString,
   parseVoiceBase64Buffer,
@@ -57,9 +61,15 @@ import {
   buildCspHeader,
   resolveGeminiMaxOutputTokens,
   resolveGeminiSttMaxOutputTokens,
+  resolveReferrerPolicy,
+  shouldBypassAppCspForTrustedPreview,
   shouldSendHsts,
   shouldSendXFrameOptionsDeny,
 } from './server/owaspHeaders.ts';
+import {
+  createAdminRateLimiter,
+  isAllowlistChange,
+} from './server/adminAllowlist.ts';
 import {
   probeTtsProviders,
 } from './server/ttsConfigGuard.ts';
@@ -1593,17 +1603,22 @@ async function createServer() {
 
   const app = express();
   const isProdMode = process.env.NODE_ENV === 'production' && fileReadable(DIST_DIR);
+  const bypassAppCsp = shouldBypassAppCspForTrustedPreview(process.env);
   const cspHeaderValue = buildCspHeader(isProdMode, process.env);
   const sendXFrameDeny = shouldSendXFrameOptionsDeny(process.env);
+  const referrerPolicyValue = resolveReferrerPolicy(process.env);
   const trustProxyEnabled = process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true';
+  const adminRateLimiter = createAdminRateLimiter((req) => getClientIp(req));
   app.disable('x-powered-by');
   app.use((req, res, next) => {
-    res.setHeader('Content-Security-Policy', cspHeaderValue);
+    if (!bypassAppCsp) {
+      res.setHeader('Content-Security-Policy', cspHeaderValue);
+    }
     res.setHeader('X-Content-Type-Options', 'nosniff');
     if (sendXFrameDeny) {
       res.setHeader('X-Frame-Options', 'DENY');
     }
-    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Referrer-Policy', referrerPolicyValue);
     res.setHeader('Permissions-Policy', 'camera=(), geolocation=()');
     if (shouldSendHsts(req, trustProxyEnabled)) {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
@@ -3377,7 +3392,7 @@ async function createServer() {
     }
   });
 
-  app.post('/api/bot/bots', async (req, res) => {
+  app.post('/api/bot/bots', adminRateLimiter, async (req, res) => {
     if (!verifyOptionalAdminToken(req, res)) return;
     const body = (req.body ?? {}) as Record<string, unknown>;
     try {
@@ -3441,9 +3456,16 @@ async function createServer() {
     }
   });
 
-  app.post('/api/bot/config', async (req, res) => {
-    if (!verifyOptionalAdminToken(req, res)) return;
+  app.post('/api/bot/config', adminRateLimiter, async (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
+    if (isAllowlistChange(body) && !(process.env.ADMIN_API_TOKEN ?? '').trim()) {
+      res.status(403).json({
+        ok: false,
+        error: '修改 ALLOWED_USER_IDS 白名單必須先在伺服器設定 ADMIN_API_TOKEN 並於請求提供 X-Admin-Token。',
+      });
+      return;
+    }
+    if (!verifyOptionalAdminToken(req, res)) return;
     const validation = validateRuntimeConfigUpdate(body, process.env);
     if (!validation.ok || !validation.sanitized) {
       res.status(400).json({ ok: false, error: validation.error ?? '動態設定驗證失敗。' });
@@ -3455,7 +3477,11 @@ async function createServer() {
         validation.sanitized
       );
       const mergedConfig = data.config ?? validation.sanitized;
-      const published = await publishRuntimeConfig(mergedConfig, process.env);
+      const runtimePublishInput =
+        validation.sanitized.ALLOWED_USER_IDS !== undefined
+          ? { ...mergedConfig, ALLOWED_USER_IDS: validation.sanitized.ALLOWED_USER_IDS }
+          : mergedConfig;
+      const published = await publishRuntimeConfig(runtimePublishInput, process.env);
       res.json({
         ...data,
         runtimeConfigVersion: published.document.version,
@@ -3728,7 +3754,7 @@ async function createServer() {
     }
   });
 
-  app.post('/api/bot/run-tests', async (req, res) => {
+  app.post('/api/bot/run-tests', adminRateLimiter, async (req, res) => {
     if (!verifyOptionalAdminToken(req, res)) return;
     try {
       const data = await runPythonBridge('tests');
@@ -3769,9 +3795,13 @@ async function createServer() {
       res.sendFile(path.resolve(DIST_DIR, 'index.html'));
     });
   } else {
+    const disableHmr = shouldDisableViteHmr(process.env);
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        ...(disableHmr ? { hmr: false, watch: null } : {}),
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);

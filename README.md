@@ -128,6 +128,20 @@ docker compose --profile telegram up -d
 
 Run `npm run doctor` anytime to verify your local environment, Python venv, FFmpeg, and API keys.
 
+### API Key & Token Quick Reference (`GEMINI_API_KEY` vs `WEB_API_TOKEN`)
+
+> **Zero hardcoded keys**: This repository ships with **no built-in or author API keys**. Every Gemini call runs strictly on the backend (never exposed to browser JS) using **your own** key and quota:
+> - **Local self-hosting**: read from your local `.env` file (`chmod 600 .env`).
+> - **Google AI Studio / Cloud Run preview**: automatically injected by the platform from your own **Secrets / Environment Variables** (no `.env` file required).
+
+| Variable | Purpose | Where to get / set it |
+|---|---|---|
+| **`GEMINI_API_KEY`** | Backend LLM, STT, and Gemini Live API calls | Free key from [Google AI Studio](https://aistudio.google.com/apikey) → set in `.env` (local) or platform **Secrets** (AI Studio / Cloud Run). |
+| **`WEB_API_TOKEN`** | Protects non-loopback / reverse-proxied `/api/*` and `/metrics` endpoints | **Self-generated** 32+ char random password (`openssl rand -hex 32`) — **not** a Telegram or Gemini key. Required on cloud/preview hosts; when the browser opens the **"API Token Required"** dialog, enter this exact value (kept only in tab `sessionStorage`). |
+| **`ALLOWED_USER_IDS`** | Fail-closed user allowlist (comma-separated positive integers) | Your numeric Telegram User ID or any custom private positive integer (`123456` is rejected). |
+| **`CSP_FRAME_ANCESTORS`** *(optional)* | Allows embedding inside trusted iframe previews | Defaults to `'none'` + `X-Frame-Options: DENY`. Set e.g. `'self' https://aistudio.google.com` only if hosting behind an iframe preview. |
+
+
 ### Option 4: Lightweight Telegram Bot Only (1C/1G VPS)
 
 ```bash
