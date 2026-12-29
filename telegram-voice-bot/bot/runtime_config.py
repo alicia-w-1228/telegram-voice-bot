@@ -73,8 +73,6 @@ _BLOCKED_METADATA_HOSTS = frozenset(
         "169.254.169.254",
         "169.254.170.2",
         "fd00:ec2::254",
-        "0.0.0.0",
-        "::",
     }
 )
 MAX_CUSTOM_APPENDIX_CHARS = 500
@@ -125,6 +123,16 @@ def _normalize_key(key: str) -> str:
     return key.strip().lower().replace("-", "_")
 
 
+def _is_blocked_ip_host(host: str) -> bool:
+    import ipaddress
+
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return addr.is_link_local or addr.is_unspecified
+
+
 def _validate_tts_api_base(raw: str) -> str:
     trimmed = raw.strip()
     if not trimmed:
@@ -135,7 +143,7 @@ def _validate_tts_api_base(raw: str) -> str:
     if parsed.username or parsed.password:
         raise ValueError("Embedded credentials are not allowed in ttsApiBase")
     host = parsed.hostname.lower().strip("[]")
-    if host in _BLOCKED_METADATA_HOSTS or host.startswith(("169.254.", "fe80:")):
+    if host in _BLOCKED_METADATA_HOSTS or _is_blocked_ip_host(host):
         raise ValueError("Blocked link-local or metadata host in ttsApiBase")
     return trimmed.rstrip("/")
 
@@ -184,14 +192,7 @@ def _pick(data: dict[str, Any], camel: str, snake: str, fallback: Any) -> Any:
     return fallback
 
 
-def validate_runtime_payload(
-    raw_data: Any,
-    base: RuntimeConfigSnapshot,
-) -> RuntimeConfigSnapshot:
-    """Validate an untrusted runtime config dict and return a new immutable snapshot."""
-    if not isinstance(raw_data, dict):
-        raise TypeError("Runtime config payload must be a JSON object")
-
+def _reject_secret_keys(raw_data: dict[str, Any]) -> None:
     for k in raw_data:
         norm = _normalize_key(str(k))
         if (
@@ -200,23 +201,19 @@ def validate_runtime_payload(
         ):
             raise ValueError(f"Forbidden secret key in runtime config: {k!r}")
 
-    raw_version = raw_data.get("version", base.version + 1)
-    if isinstance(raw_version, bool):
-        raise TypeError("version must be an integer")
-    version = int(raw_version)
-    if version < 1:
-        raise ValueError("version must be >= 1")
 
-    updated_at = str(
-        raw_data.get("updatedAt", raw_data.get("updated_at", "")) or ""
-    ).strip()
+def _parse_bounded_int(raw: Any, field: str, lo: int, hi: int) -> int:
+    if isinstance(raw, bool):
+        raise TypeError(f"{field} must be an integer")
+    val = int(raw)
+    if not (lo <= val <= hi):
+        raise ValueError(f"{field} must be between {lo} and {hi}")
+    return val
 
-    if "allowedUserIds" in raw_data or "ALLOWED_USER_IDS" in raw_data:
-        raw_ids = raw_data.get("allowedUserIds", raw_data.get("ALLOWED_USER_IDS"))
-        allowed_user_ids = _parse_allowed_ids(raw_ids)
-    else:
-        allowed_user_ids = base.allowed_user_ids
 
+def _validate_tts_fields(
+    raw_data: dict[str, Any], base: RuntimeConfigSnapshot
+) -> tuple[str, str, str, str, str, str]:
     tts_provider = (
         str(_pick(raw_data, "ttsProvider", "TTS_PROVIDER", base.tts_provider))
         .strip()
@@ -235,22 +232,14 @@ def validate_runtime_payload(
         str(_pick(raw_data, "ttsModel", "TTS_MODEL", base.tts_model)).strip()[:80]
         or "tts-1"
     )
-
     tts_api_base = _validate_tts_api_base(
         str(_pick(raw_data, "ttsApiBase", "TTS_API_BASE", base.tts_api_base))
     )
-
     piper_model_path = _validate_piper_path(
         str(
-            _pick(
-                raw_data,
-                "piperModelPath",
-                "PIPER_MODEL_PATH",
-                base.piper_model_path,
-            )
+            _pick(raw_data, "piperModelPath", "PIPER_MODEL_PATH", base.piper_model_path)
         )
     )
-
     tts_fallback = (
         str(
             _pick(
@@ -265,7 +254,19 @@ def validate_runtime_payload(
     )
     if tts_fallback not in _VALID_TTS_FALLBACKS:
         raise ValueError(f"Unsupported ttsFallbackProvider: {tts_fallback!r}")
+    return (
+        tts_provider,
+        tts_voice,
+        tts_model,
+        tts_api_base,
+        piper_model_path,
+        tts_fallback,
+    )
 
+
+def _validate_whisper_fields(
+    raw_data: dict[str, Any], base: RuntimeConfigSnapshot
+) -> tuple[str, str]:
     whisper_model = str(
         _pick(raw_data, "whisperModel", "WHISPER_MODEL", base.whisper_model)
     ).strip()
@@ -277,43 +278,69 @@ def validate_runtime_payload(
     ).strip()
     if whisper_language and not _WHISPER_LANG_RE.fullmatch(whisper_language):
         raise ValueError(f"Invalid whisperLanguage code: {whisper_language!r}")
+    return whisper_model, whisper_language
 
-    raw_max_turns = _pick(
-        raw_data,
+
+def validate_runtime_payload(
+    raw_data: Any,
+    base: RuntimeConfigSnapshot,
+) -> RuntimeConfigSnapshot:
+    """Validate an untrusted runtime config dict and return a new immutable snapshot."""
+    if not isinstance(raw_data, dict):
+        raise TypeError("Runtime config payload must be a JSON object")
+
+    _reject_secret_keys(raw_data)
+    version = _parse_bounded_int(
+        raw_data.get("version", base.version + 1), "version", 1, 10**9
+    )
+    updated_at = str(
+        raw_data.get("updatedAt", raw_data.get("updated_at", "")) or ""
+    ).strip()
+
+    allowed_user_ids = (
+        _parse_allowed_ids(
+            raw_data.get("allowedUserIds", raw_data.get("ALLOWED_USER_IDS"))
+        )
+        if ("allowedUserIds" in raw_data or "ALLOWED_USER_IDS" in raw_data)
+        else base.allowed_user_ids
+    )
+    tts_provider, tts_voice, tts_model, tts_api_base, piper_path, tts_fallback = (
+        _validate_tts_fields(raw_data, base)
+    )
+    whisper_model, whisper_language = _validate_whisper_fields(raw_data, base)
+    max_turns = _parse_bounded_int(
+        _pick(
+            raw_data,
+            "conversationMaxTurns",
+            "CONVERSATION_MAX_TURNS",
+            base.conversation_max_turns,
+        ),
         "conversationMaxTurns",
-        "CONVERSATION_MAX_TURNS",
-        base.conversation_max_turns,
+        0,
+        20,
     )
-    if isinstance(raw_max_turns, bool):
-        raise TypeError("conversationMaxTurns must be an integer")
-    max_turns = int(raw_max_turns)
-    if not (0 <= max_turns <= 20):
-        raise ValueError("conversationMaxTurns must be between 0 and 20")
-
-    raw_ttl = _pick(
-        raw_data,
+    ttl_sec = _parse_bounded_int(
+        _pick(
+            raw_data,
+            "conversationTtlSec",
+            "CONVERSATION_TTL_SEC",
+            base.conversation_ttl_sec,
+        ),
         "conversationTtlSec",
-        "CONVERSATION_TTL_SEC",
-        base.conversation_ttl_sec,
+        60,
+        86400,
     )
-    if isinstance(raw_ttl, bool):
-        raise TypeError("conversationTtlSec must be an integer")
-    ttl_sec = int(raw_ttl)
-    if not (60 <= ttl_sec <= 86400):
-        raise ValueError("conversationTtlSec must be between 60 and 86400")
-
-    raw_limit = _pick(
-        raw_data,
+    daily_limit = _parse_bounded_int(
+        _pick(
+            raw_data,
+            "dailyRequestLimit",
+            "DAILY_REQUEST_LIMIT",
+            base.daily_request_limit,
+        ),
         "dailyRequestLimit",
-        "DAILY_REQUEST_LIMIT",
-        base.daily_request_limit,
+        0,
+        10000,
     )
-    if isinstance(raw_limit, bool):
-        raise TypeError("dailyRequestLimit must be an integer")
-    daily_limit = int(raw_limit)
-    if not (0 <= daily_limit <= 10000):
-        raise ValueError("dailyRequestLimit must be between 0 and 10000")
-
     appendix = str(
         _pick(
             raw_data,
@@ -335,7 +362,7 @@ def validate_runtime_payload(
         tts_voice=tts_voice,
         tts_model=tts_model,
         tts_api_base=tts_api_base,
-        piper_model_path=piper_model_path,
+        piper_model_path=piper_path,
         tts_fallback_provider=tts_fallback,
         whisper_model=whisper_model,
         whisper_language=whisper_language,
@@ -486,35 +513,40 @@ class RuntimeConfigManager:
             await asyncio.to_thread(self.reload_from_file)
             await asyncio.sleep(self._poll_interval_sec)
 
+    async def _subscribe_once(self) -> None:
+        client = Redis.from_url(
+            self._redis_url,
+            decode_responses=True,
+            socket_connect_timeout=1.5,
+            socket_timeout=self._reconcile_interval_sec + 2.0,
+        )
+        pubsub = None
+        try:
+            await client.ping()
+            await self.reload_from_redis(client)
+            pubsub = client.pubsub(ignore_subscribe_messages=True)
+            await pubsub.subscribe(REDIS_CONFIG_RELOAD_CHANNEL)
+            while self._running:
+                await pubsub.get_message(
+                    ignore_subscribe_messages=True,
+                    timeout=self._reconcile_interval_sec,
+                )
+                await self.reload_from_redis(client)
+        finally:
+            if pubsub is not None:
+                with contextlib.suppress(Exception):
+                    await pubsub.close()
+            with contextlib.suppress(Exception):
+                await client.aclose()
+
     async def _redis_pubsub_loop(self) -> None:
         if Redis is None or not self._redis_url:
             return
         backoff = 1.0
         while self._running:
-            client = None
-            pubsub = None
             try:
-                client = Redis.from_url(
-                    self._redis_url,
-                    decode_responses=True,
-                    socket_connect_timeout=1.5,
-                    socket_timeout=self._reconcile_interval_sec + 2.0,
-                )
-                await client.ping()
-                await self.reload_from_redis(client)
+                await self._subscribe_once()
                 backoff = 1.0
-                pubsub = client.pubsub(ignore_subscribe_messages=True)
-                await pubsub.subscribe(REDIS_CONFIG_RELOAD_CHANNEL)
-                while self._running:
-                    msg = await pubsub.get_message(
-                        ignore_subscribe_messages=True,
-                        timeout=self._reconcile_interval_sec,
-                    )
-                    if msg is not None:
-                        await self.reload_from_redis(client)
-                    else:
-                        # Periodic reconciliation in case a pub/sub message was missed
-                        await self.reload_from_redis(client)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001
@@ -525,13 +557,6 @@ class RuntimeConfigManager:
                 )
                 await asyncio.sleep(backoff)
                 backoff = min(30.0, backoff * 2.0)
-            finally:
-                if pubsub is not None:
-                    with contextlib.suppress(Exception):
-                        await pubsub.close()
-                if client is not None:
-                    with contextlib.suppress(Exception):
-                        await client.aclose()
 
     async def start(self, *, enable_redis: bool = True) -> None:
         """Load initial file state and start lightweight hot-reload watchers."""

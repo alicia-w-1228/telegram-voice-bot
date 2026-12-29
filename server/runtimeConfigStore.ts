@@ -4,14 +4,14 @@
  * Security invariants:
  * - Strict non-secret allowlist: rejects ANY forbidden secret key or unknown field with HTTP 400.
  * - Prompt-injection screening on CUSTOM_SYSTEM_PROMPT_APPENDIX (<= 500 chars).
- * - Atomic 0600 file persistence on server-configured paths only (never user-supplied paths).
+ * - Atomic 0600 file persistence on server-configured JSON paths only (never user-supplied paths).
  * - Optional zero-dependency Redis SET + PUBLISH fan-out (fail-open when Redis is unavailable).
  */
-import crypto from 'node:crypto';
-import fs from 'node:fs';
-import net from 'node:net';
-import os from 'node:os';
-import path from 'node:path';
+import crypto from 'crypto';
+import fs from 'fs';
+import net from 'net';
+import os from 'os';
+import path from 'path';
 import { detectPromptInjection } from '../promptGuard.js';
 import { validateTtsConfigUpdate } from './ttsConfigGuard.ts';
 
@@ -66,7 +66,21 @@ export const ALLOWED_CONFIG_KEYS = new Set<string>([
 ]);
 
 const WHISPER_MODEL_RE = /^[a-zA-Z0-9._/-]{2,80}$/;
-const WHISPER_LANG_RE = /^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,4})?$/;
+
+function isValidWhisperLanguage(lang: string): boolean {
+  if (!lang) return true;
+  const parts = lang.split('-');
+  if (parts.length > 2) return false;
+  const primary = parts[0] ?? '';
+  if (primary.length < 2 || primary.length > 3 || !/^[a-zA-Z]+$/.test(primary)) {
+    return false;
+  }
+  if (parts.length === 2) {
+    const region = parts[1] ?? '';
+    return region.length >= 2 && region.length <= 4 && /^[a-zA-Z0-9]+$/.test(region);
+  }
+  return true;
+}
 
 export interface RuntimeConfigDocument {
   version: number;
@@ -113,18 +127,15 @@ function normalizeSecretKey(key: string): string {
 }
 
 function parseAllowedUserIdsField(raw: unknown): { ok: boolean; ids?: number[]; error?: string } {
-  const parts: string[] = Array.isArray(raw)
-    ? raw.map((item) => String(item ?? '').trim()).filter(Boolean)
-    : typeof raw === 'string'
-      ? raw
-          .split(',')
-          .map((part) => part.trim())
-          .filter(Boolean)
-      : [];
-
   if (typeof raw !== 'string' && !Array.isArray(raw)) {
     return { ok: false, error: 'ALLOWED_USER_IDS 必須為逗號分隔的正整數清單。' };
   }
+  const parts: string[] = Array.isArray(raw)
+    ? raw.map((item) => String(item ?? '').trim()).filter(Boolean)
+    : raw
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean);
 
   const ids: number[] = [];
   const seen = new Set<number>();
@@ -166,14 +177,91 @@ function parseBoundedInt(
   return { ok: true, value: num };
 }
 
+function validateWhisperFields(sanitizedMap: Map<string, unknown>): { ok: boolean; error?: string } {
+  if (sanitizedMap.has('WHISPER_MODEL')) {
+    const model = String(sanitizedMap.get('WHISPER_MODEL') ?? '').trim();
+    if (!WHISPER_MODEL_RE.test(model)) {
+      return {
+        ok: false,
+        error: 'WHISPER_MODEL 格式無效（僅允許 2–80 字元英數與 . _ / -）。',
+      };
+    }
+    sanitizedMap.set('WHISPER_MODEL', model);
+  }
+
+  if (sanitizedMap.has('WHISPER_LANGUAGE')) {
+    const lang = String(sanitizedMap.get('WHISPER_LANGUAGE') ?? '').trim();
+    if (!isValidWhisperLanguage(lang)) {
+      return {
+        ok: false,
+        error: 'WHISPER_LANGUAGE 格式無效（請留空自動偵測，或輸入 ISO-639-1 語言碼如 zh、en、ja）。',
+      };
+    }
+    sanitizedMap.set('WHISPER_LANGUAGE', lang);
+  }
+  return { ok: true };
+}
+
+function validateAppendixField(sanitizedMap: Map<string, unknown>): { ok: boolean; error?: string } {
+  if (!sanitizedMap.has('CUSTOM_SYSTEM_PROMPT_APPENDIX')) return { ok: true };
+  const appendix = String(sanitizedMap.get('CUSTOM_SYSTEM_PROMPT_APPENDIX') ?? '').trim();
+  if (appendix.length > MAX_CUSTOM_APPENDIX_CHARS) {
+    return {
+      ok: false,
+      error: `CUSTOM_SYSTEM_PROMPT_APPENDIX 不可超過 ${MAX_CUSTOM_APPENDIX_CHARS} 字元。`,
+    };
+  }
+  if (appendix && detectPromptInjection(appendix).blocked) {
+    return {
+      ok: false,
+      error:
+        'CUSTOM_SYSTEM_PROMPT_APPENDIX 含有疑似提示詞注入或覆寫系統規則之語句，已被安全守衛拒絕。',
+    };
+  }
+  sanitizedMap.set(
+    'CUSTOM_SYSTEM_PROMPT_APPENDIX',
+    appendix.replace(/<\/?operator_persona>/gi, '').trim()
+  );
+  return { ok: true };
+}
+
+function validateDynamicFields(
+  sanitizedMap: Map<string, unknown>
+): { ok: boolean; error?: string } {
+  if (sanitizedMap.has('ALLOWED_USER_IDS')) {
+    const parsedIds = parseAllowedUserIdsField(sanitizedMap.get('ALLOWED_USER_IDS'));
+    if (!parsedIds.ok) return { ok: false, error: parsedIds.error };
+    sanitizedMap.set('ALLOWED_USER_IDS', (parsedIds.ids ?? []).join(','));
+  }
+
+  const whisperCheck = validateWhisperFields(sanitizedMap);
+  if (!whisperCheck.ok) return whisperCheck;
+
+  const intRules: Array<[string, number, number]> = [
+    ['CONVERSATION_MAX_TURNS', 0, 20],
+    ['CONVERSATION_TTL_SEC', 60, 86400],
+    ['DAILY_REQUEST_LIMIT', 0, 10000],
+  ];
+  for (const [field, min, max] of intRules) {
+    if (sanitizedMap.has(field)) {
+      const check = parseBoundedInt(sanitizedMap.get(field), field, min, max);
+      if (!check.ok) return { ok: false, error: check.error };
+      sanitizedMap.set(field, check.value);
+    }
+  }
+
+  return validateAppendixField(sanitizedMap);
+}
+
 export function validateRuntimeConfigUpdate(
-  body: Record<string, unknown>,
+  rawBody: unknown,
   env: NodeJS.ProcessEnv = process.env
 ): { ok: boolean; sanitized?: Record<string, unknown>; error?: string } {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+  if (rawBody === null || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
     return { ok: false, error: '設定內容必須為 JSON 物件。' };
   }
 
+  const body = rawBody as Record<string, unknown>;
   for (const key of Object.keys(body)) {
     const norm = normalizeSecretKey(key);
     if (FORBIDDEN_SECRET_KEYS.has(norm) || FORBIDDEN_SECRET_KEYS.has(norm.replace(/_/g, ''))) {
@@ -195,97 +283,44 @@ export function validateRuntimeConfigUpdate(
     return { ok: false, error: ttsCheck.error };
   }
 
-  const sanitized: Record<string, unknown> = {};
+  const sanitizedMap = new Map<string, unknown>();
   for (const [key, val] of Object.entries(body)) {
-    if (key === '_hp') continue;
-    sanitized[key] = val;
+    if (key === '_hp' || !ALLOWED_CONFIG_KEYS.has(key)) continue;
+    sanitizedMap.set(key, val);
   }
 
-  if (sanitized.ALLOWED_USER_IDS !== undefined) {
-    const parsedIds = parseAllowedUserIdsField(sanitized.ALLOWED_USER_IDS);
-    if (!parsedIds.ok) return { ok: false, error: parsedIds.error };
-    sanitized.ALLOWED_USER_IDS = (parsedIds.ids ?? []).join(',');
+  const dynamicCheck = validateDynamicFields(sanitizedMap);
+  if (!dynamicCheck.ok) {
+    return { ok: false, error: dynamicCheck.error };
   }
 
-  if (sanitized.WHISPER_MODEL !== undefined) {
-    const model = String(sanitized.WHISPER_MODEL ?? '').trim();
-    if (!WHISPER_MODEL_RE.test(model)) {
-      return {
-        ok: false,
-        error: 'WHISPER_MODEL 格式無效（僅允許 2–80 字元英數與 . _ / -）。',
-      };
-    }
-    sanitized.WHISPER_MODEL = model;
-  }
+  return { ok: true, sanitized: Object.fromEntries(sanitizedMap) };
+}
 
-  if (sanitized.WHISPER_LANGUAGE !== undefined) {
-    const lang = String(sanitized.WHISPER_LANGUAGE ?? '').trim();
-    if (lang && !WHISPER_LANG_RE.test(lang)) {
-      return {
-        ok: false,
-        error: 'WHISPER_LANGUAGE 格式無效（請留空自動偵測，或輸入 ISO-639-1 語言碼如 zh、en、ja）。',
-      };
-    }
-    sanitized.WHISPER_LANGUAGE = lang;
+function assertSafeServerStateJsonPath(rawPath: string): string {
+  const resolved = path.resolve(rawPath);
+  if (resolved.includes('\0') || !resolved.toLowerCase().endsWith('.json')) {
+    throw new Error('State file path must be a valid .json file path');
   }
-
-  if (sanitized.CONVERSATION_MAX_TURNS !== undefined) {
-    const check = parseBoundedInt(sanitized.CONVERSATION_MAX_TURNS, 'CONVERSATION_MAX_TURNS', 0, 20);
-    if (!check.ok) return { ok: false, error: check.error };
-    sanitized.CONVERSATION_MAX_TURNS = check.value;
-  }
-
-  if (sanitized.CONVERSATION_TTL_SEC !== undefined) {
-    const check = parseBoundedInt(sanitized.CONVERSATION_TTL_SEC, 'CONVERSATION_TTL_SEC', 60, 86400);
-    if (!check.ok) return { ok: false, error: check.error };
-    sanitized.CONVERSATION_TTL_SEC = check.value;
-  }
-
-  if (sanitized.DAILY_REQUEST_LIMIT !== undefined) {
-    const check = parseBoundedInt(sanitized.DAILY_REQUEST_LIMIT, 'DAILY_REQUEST_LIMIT', 0, 10000);
-    if (!check.ok) return { ok: false, error: check.error };
-    sanitized.DAILY_REQUEST_LIMIT = check.value;
-  }
-
-  if (sanitized.CUSTOM_SYSTEM_PROMPT_APPENDIX !== undefined) {
-    const appendix = String(sanitized.CUSTOM_SYSTEM_PROMPT_APPENDIX ?? '').trim();
-    if (appendix.length > MAX_CUSTOM_APPENDIX_CHARS) {
-      return {
-        ok: false,
-        error: `CUSTOM_SYSTEM_PROMPT_APPENDIX 不可超過 ${MAX_CUSTOM_APPENDIX_CHARS} 字元。`,
-      };
-    }
-    if (appendix && detectPromptInjection(appendix).blocked) {
-      return {
-        ok: false,
-        error:
-          'CUSTOM_SYSTEM_PROMPT_APPENDIX 含有疑似提示詞注入或覆寫系統規則之語句，已被安全守衛拒絕。',
-      };
-    }
-    sanitized.CUSTOM_SYSTEM_PROMPT_APPENDIX = appendix
-      .replace(/<\/?operator_persona>/gi, '')
-      .trim();
-  }
-
-  return { ok: true, sanitized };
+  return resolved;
 }
 
 export function resolveRuntimeConfigPath(env: NodeJS.ProcessEnv = process.env): string {
   const explicit = (env.RUNTIME_CONFIG_PATH ?? '').trim();
-  if (explicit) return path.resolve(explicit);
+  if (explicit) return assertSafeServerStateJsonPath(explicit);
   const stateDir =
     (env.STATE_DIR ?? '').trim() ||
     path.join(os.homedir(), '.local', 'state', 'telegram-voice-bot');
-  return path.join(stateDir, 'runtime-config.json');
+  return assertSafeServerStateJsonPath(path.join(stateDir, 'runtime-config.json'));
 }
 
 export function resolveBotHeartbeatPath(env: NodeJS.ProcessEnv = process.env): string {
   const explicit = (env.BOT_HEARTBEAT_PATH ?? '').trim();
-  if (explicit) return path.resolve(explicit);
+  if (explicit) return assertSafeServerStateJsonPath(explicit);
   const stateDir =
     (env.STATE_DIR ?? '').trim() ||
     path.join(os.homedir(), '.local', 'state', 'telegram-voice-bot');
-  return path.join(stateDir, 'bot-heartbeat.json');
+  return assertSafeServerStateJsonPath(path.join(stateDir, 'bot-heartbeat.json'));
 }
 
 function encodeRespCommand(args: string[]): Buffer {
@@ -339,7 +374,9 @@ function runRedisRespCommands(
       socket.destroy();
       resolve(val);
     };
-    const timer = setTimeout(() => finish(null), timeoutMs);
+    const timer = setTimeout(() => {
+      finish(null);
+    }, timeoutMs);
     socket.on('connect', () => {
       const payload = Buffer.concat(allCmds.map(encodeRespCommand));
       socket.write(payload);
@@ -359,12 +396,17 @@ function runRedisRespCommands(
 }
 
 function writeJsonAtomic0600(filePath: string, data: unknown): void {
-  const dir = path.dirname(filePath);
+  const safePath = assertSafeServerStateJsonPath(filePath);
+  const dir = path.dirname(safePath);
+  // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- server-configured state dir only
   fs.mkdirSync(dir, { recursive: true });
   const nonce = crypto.randomBytes(4).toString('hex');
-  const tmpPath = path.join(dir, `.${path.basename(filePath)}.${process.pid}.${nonce}.tmp`);
+  const tmpPath = path.join(dir, `.${path.basename(safePath)}.${process.pid}.${nonce}.tmp`);
   const serialized = JSON.stringify(data, null, 2);
   try {
+    // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- atomic temp file in trusted state dir
     const fd = fs.openSync(tmpPath, 'w', 0o600);
     try {
       fs.writeSync(fd, serialized, undefined, 'utf8');
@@ -372,9 +414,13 @@ function writeJsonAtomic0600(filePath: string, data: unknown): void {
     } finally {
       fs.closeSync(fd);
     }
-    fs.renameSync(tmpPath, filePath);
+    // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- atomic rename in trusted state dir
+    fs.renameSync(tmpPath, safePath);
   } catch (err) {
     try {
+      // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- cleanup temp file in trusted state dir
       fs.unlinkSync(tmpPath);
     } catch {
       // ignore cleanup error
@@ -383,15 +429,36 @@ function writeJsonAtomic0600(filePath: string, data: unknown): void {
   }
 }
 
-function readExistingVersion(filePath: string): number {
+function readJsonObjectFromServerPath(filePath: string): Record<string, unknown> | null {
   try {
-    const raw = fs.readFileSync(filePath, 'utf8');
-    const parsed = JSON.parse(raw) as { version?: unknown };
-    const v = Number(parsed.version ?? 0);
-    return Number.isInteger(v) && v >= 0 ? v : 0;
+    const safePath = assertSafeServerStateJsonPath(filePath);
+    // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- server-configured JSON state file
+    const raw = fs.readFileSync(safePath, 'utf8');
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
   } catch {
-    return 0;
+    return null;
   }
+}
+
+function readExistingVersion(filePath: string): number {
+  const parsed = readJsonObjectFromServerPath(filePath);
+  const v = Number(parsed?.version ?? 0);
+  return Number.isInteger(v) && v >= 0 ? v : 0;
+}
+
+function strOr(val: unknown, fallback: string, lower = false): string {
+  const s = typeof val === 'string' ? val.trim() : '';
+  const chosen = s || fallback;
+  return lower ? chosen.toLowerCase() : chosen;
+}
+
+function numOr(val: unknown, fallback: number): number {
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
 }
 
 export async function publishRuntimeConfig(
@@ -406,35 +473,32 @@ export async function publishRuntimeConfig(
     version: nextVersion,
     updatedAt: new Date().toISOString(),
     allowedUserIds: parsedIds.ok && parsedIds.ids ? parsedIds.ids : [],
-    ttsProvider: String(mergedConfig.TTS_PROVIDER ?? 'edge').trim().toLowerCase() || 'edge',
-    ttsVoice: String(mergedConfig.TTS_VOICE ?? 'zh-TW-HsiaoChenNeural').trim() || 'zh-TW-HsiaoChenNeural',
-    ttsModel: String(mergedConfig.TTS_MODEL ?? 'tts-1').trim() || 'tts-1',
-    ttsApiBase: String(mergedConfig.TTS_API_BASE ?? 'https://api.openai.com/v1').trim() || 'https://api.openai.com/v1',
-    piperModelPath: String(mergedConfig.PIPER_MODEL_PATH ?? '').trim(),
-    ttsFallbackProvider:
-      String(mergedConfig.TTS_FALLBACK_PROVIDER ?? 'edge').trim().toLowerCase() || 'edge',
-    whisperModel:
-      String(mergedConfig.WHISPER_MODEL ?? 'whisper-large-v3-turbo').trim() ||
-      'whisper-large-v3-turbo',
-    whisperLanguage: String(mergedConfig.WHISPER_LANGUAGE ?? '').trim(),
-    conversationMaxTurns: Number(mergedConfig.CONVERSATION_MAX_TURNS ?? 6),
-    conversationTtlSec: Number(mergedConfig.CONVERSATION_TTL_SEC ?? 3600),
-    dailyRequestLimit: Number(mergedConfig.DAILY_REQUEST_LIMIT ?? 50),
-    customSystemPromptAppendix: String(mergedConfig.CUSTOM_SYSTEM_PROMPT_APPENDIX ?? '').trim(),
+    ttsProvider: strOr(mergedConfig.TTS_PROVIDER, 'edge', true),
+    ttsVoice: strOr(mergedConfig.TTS_VOICE, 'zh-TW-HsiaoChenNeural'),
+    ttsModel: strOr(mergedConfig.TTS_MODEL, 'tts-1'),
+    ttsApiBase: strOr(mergedConfig.TTS_API_BASE, 'https://api.openai.com/v1'),
+    piperModelPath: strOr(mergedConfig.PIPER_MODEL_PATH, ''),
+    ttsFallbackProvider: strOr(mergedConfig.TTS_FALLBACK_PROVIDER, 'edge', true),
+    whisperModel: strOr(mergedConfig.WHISPER_MODEL, 'whisper-large-v3-turbo'),
+    whisperLanguage: strOr(mergedConfig.WHISPER_LANGUAGE, ''),
+    conversationMaxTurns: numOr(mergedConfig.CONVERSATION_MAX_TURNS, 6),
+    conversationTtlSec: numOr(mergedConfig.CONVERSATION_TTL_SEC, 3600),
+    dailyRequestLimit: numOr(mergedConfig.DAILY_REQUEST_LIMIT, 50),
+    customSystemPromptAppendix: strOr(mergedConfig.CUSTOM_SYSTEM_PROMPT_APPENDIX, ''),
   };
 
   const syncChannels: string[] = [];
   writeJsonAtomic0600(filePath, document);
   syncChannels.push('file');
 
-  const redisUrl = (env.REDIS_URL ?? '').trim();
+  const redisUrl = strOr(env.REDIS_URL, '');
   if (redisUrl) {
     const serialized = JSON.stringify(document);
     const resp = await runRedisRespCommands(redisUrl, [
       ['SET', REDIS_RUNTIME_CONFIG_KEY, serialized],
       ['PUBLISH', REDIS_CONFIG_RELOAD_CHANNEL, String(document.version)],
     ]);
-    if (resp && resp.includes('+OK')) {
+    if (resp?.includes('+OK')) {
       syncChannels.push('redis');
     }
   }
@@ -449,7 +513,7 @@ function extractLastRespBulkJson(rawResp: string | null): Record<string, unknown
   if (start === -1 || end <= start) return null;
   try {
     const parsed = JSON.parse(rawResp.slice(start, end + 1)) as unknown;
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
       ? (parsed as Record<string, unknown>)
       : null;
   } catch {
@@ -460,15 +524,31 @@ function extractLastRespBulkJson(rawResp: string | null): Record<string, unknown
 function normalizeErrorEvents(raw: unknown): RedactedErrorEvent[] {
   if (!Array.isArray(raw)) return [];
   return raw.slice(-50).map((item) => {
-    const rec = item && typeof item === 'object' ? (item as Record<string, unknown>) : {};
+    const rec = item !== null && typeof item === 'object' ? (item as Record<string, unknown>) : {};
     return {
-      timestamp: String(rec.timestamp ?? ''),
-      level: String(rec.level ?? 'ERROR'),
-      logger: String(rec.logger ?? 'bot'),
-      message: String(rec.message ?? ''),
-      req_id: String(rec.req_id ?? '-'),
+      timestamp: strOr(rec.timestamp, ''),
+      level: strOr(rec.level, 'ERROR'),
+      logger: strOr(rec.logger, 'bot'),
+      message: strOr(rec.message, ''),
+      req_id: strOr(rec.req_id, '-'),
     };
   });
+}
+
+function buildOfflineRuntimeStatus(runtimeConfigVersion: number): TelegramBotRuntimeStatus {
+  return {
+    telegramBotConnected: false,
+    lastSeenAt: null,
+    ageSec: null,
+    configVersion: 0,
+    runtimeConfigVersion,
+    queueDepth: 0,
+    queueMaxsize: 0,
+    activeWorkers: 0,
+    uptimeSeconds: 0,
+    source: 'none',
+    recentErrors: [],
+  };
 }
 
 export async function readTelegramBotRuntimeStatus(
@@ -477,21 +557,10 @@ export async function readTelegramBotRuntimeStatus(
 ): Promise<TelegramBotRuntimeStatus> {
   const runtimeConfigVersion = readExistingVersion(resolveRuntimeConfigPath(env));
   const hbPath = resolveBotHeartbeatPath(env);
-  let payload: Record<string, unknown> | null = null;
-  let source: 'redis' | 'file' | 'none' = 'none';
+  let payload = readJsonObjectFromServerPath(hbPath);
+  let source: 'redis' | 'file' | 'none' = payload ? 'file' : 'none';
 
-  try {
-    const raw = fs.readFileSync(hbPath, 'utf8');
-    const parsed = JSON.parse(raw) as unknown;
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      payload = parsed as Record<string, unknown>;
-      source = 'file';
-    }
-  } catch {
-    // Heartbeat file not yet created
-  }
-
-  const redisUrl = (env.REDIS_URL ?? '').trim();
+  const redisUrl = strOr(env.REDIS_URL, '');
   if (!payload && redisUrl) {
     const resp = await runRedisRespCommands(redisUrl, [['GET', REDIS_BOT_HEARTBEAT_KEY]]);
     const redisParsed = extractLastRespBulkJson(resp);
@@ -502,19 +571,7 @@ export async function readTelegramBotRuntimeStatus(
   }
 
   if (!payload) {
-    return {
-      telegramBotConnected: false,
-      lastSeenAt: null,
-      ageSec: null,
-      configVersion: 0,
-      runtimeConfigVersion,
-      queueDepth: 0,
-      queueMaxsize: 0,
-      activeWorkers: 0,
-      uptimeSeconds: 0,
-      source: 'none',
-      recentErrors: [],
-    };
+    return buildOfflineRuntimeStatus(runtimeConfigVersion);
   }
 
   const lastSeenAt = typeof payload.updatedAt === 'string' ? payload.updatedAt : null;
@@ -528,12 +585,12 @@ export async function readTelegramBotRuntimeStatus(
     telegramBotConnected: connected,
     lastSeenAt,
     ageSec,
-    configVersion: Number(payload.configVersion ?? 0) || 0,
+    configVersion: numOr(payload.configVersion, 0),
     runtimeConfigVersion,
-    queueDepth: Number(payload.queueDepth ?? 0) || 0,
-    queueMaxsize: Number(payload.queueMaxsize ?? 0) || 0,
-    activeWorkers: Number(payload.activeWorkers ?? 0) || 0,
-    uptimeSeconds: Number(payload.uptimeSeconds ?? 0) || 0,
+    queueDepth: numOr(payload.queueDepth, 0),
+    queueMaxsize: numOr(payload.queueMaxsize, 0),
+    activeWorkers: numOr(payload.activeWorkers, 0),
+    uptimeSeconds: numOr(payload.uptimeSeconds, 0),
     source,
     recentErrors: normalizeErrorEvents(payload.recentErrors),
   };
