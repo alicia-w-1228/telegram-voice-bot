@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Changed & Hardened
+- **CodeQL Security Scanning Remediation (`server.ts`, `server/voiceInputGuard.ts`, `src/services/github/githubUrlAndTreeUtils.ts`, `src/components/LiveVoicePanel.tsx`)**:
+  - **Parameter-Tampering Type Confusion (Critical ×4)**: Added strict ingress guards (`toStrictAudioBuffer`, `extractStrictString`, `parseVoiceBase64Buffer`) rejecting tampered strings/arrays/objects and switched audio buffer sizing to `Buffer.byteLength`.
+  - **Standard Express Rate Limiting (High)**: Mounted `express-rate-limit` (`globalRateLimiter` and `protectedApiLimiter`) ahead of all non-liveness routes, authorization middlewares (`requireNetworkAuth`, `requireApiGuard`, `botGuardMiddleware`), file downloads, and production SPA `sendFile` fallback.
+  - **Strict GitHub URL Parsing (High)**: Replaced `.includes('github.com')` substring check with dot-free GitHub owner syntax in `parseGitHubUrl()` and strict hostname verification.
+  - **Cryptographic IDs & TDD Coverage**: Replaced `Math.random()` transcript IDs with `crypto.randomUUID()` and added `tests/unit/codeql-hardening.test.ts` (bringing Node unit tests to 119).
 - **Frontend Bundle Lazy-Loading (`src/services/github.ts`)**: Dynamically imports `jszip` only inside `downloadFilesAsZip()`, trimming ~100 KB from the initial Web UI JS bundle.
 - **Redis Quota & Distributed Lease Accuracy (`telegram-voice-bot/bot/redis_client.py`, `bridge_lib/admin_commands.py`)**:
   - Updated `_QUOTA_SCRIPT` to check `current >= limit` before `INCR` so rejected requests never inflate daily counters.

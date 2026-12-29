@@ -5,6 +5,7 @@ import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { spawn } from 'child_process';
 import crypto from 'crypto';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import fs from 'fs';
 import JSZip from 'jszip';
 import net from 'net';
@@ -47,6 +48,11 @@ import {
   resolveLiveModel,
 } from './server/live/geminiLiveProxy.ts';
 import { evaluateSecurityGate } from './server/securityGate.ts';
+import {
+  extractStrictString,
+  parseVoiceBase64Buffer,
+  toStrictAudioBuffer,
+} from './server/voiceInputGuard.ts';
 import {
   buildIso27036AuditSnapshot,
   generateProjectSbom,
@@ -269,7 +275,7 @@ async function normalizeAudioBufferToWav(
   try {
     return await withSpan(
       'worker.ffmpeg_normalize',
-      { mime_type: mimeType, input_bytes: rawBuf.length },
+      { mime_type: mimeType, input_bytes: rawBuf.byteLength },
       async () => {
         return _normalizeAudioBufferInner(rawBuf, mimeType);
       }
@@ -290,7 +296,7 @@ async function _normalizeAudioBufferInner(
   const outWavPath = path.join(workDir, 'output.wav');
 
   try {
-    if (rawBuf.length < 100) {
+    if (rawBuf.byteLength < 100) {
       throw new Error('錄音檔案過小（無有效音訊資料），請按住或開啟麥克風說話至少 1 秒再停止。');
     }
     // eslint-disable-next-line security/detect-non-literal-fs-filename -- temp dir from mkdtemp + fixed filename from inputFileNameFromMime() whitelist
@@ -1551,6 +1557,31 @@ async function createServer() {
     });
   });
 
+  // Standard Express rate limiting across all non-liveness routes (authorization, file I/O, SPA, and APIs)
+  const isProdMode = process.env.NODE_ENV === 'production' && fileReadable(DIST_DIR);
+  const globalRateLimiter = rateLimit({
+    windowMs: 60_000,
+    limit: Math.max(
+      60,
+      Number(process.env.GLOBAL_RATE_LIMIT_PER_MIN || (isProdMode ? 300 : 600))
+    ),
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    keyGenerator: (req) => getClientIp(req),
+    validate: false,
+    message: { error: '請求過於頻繁，已觸發全域速率保護，請稍後再試。' },
+  });
+  const protectedApiLimiter = rateLimit({
+    windowMs: 60_000,
+    limit: Math.max(30, Number(process.env.PROTECTED_RATE_LIMIT_PER_MIN || 120)),
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    keyGenerator: (req) => getClientIp(req),
+    validate: false,
+    message: { error: '受保護 API 請求過於頻繁，請稍後再試。' },
+  });
+  app.use(globalRateLimiter);
+
   // Cached single-flight readiness check for Python bridge (10s positive TTL, 2s negative TTL)
   // Prevents concurrent /ready probes from spawning a storm of python3 subprocesses.
   interface BridgeReadiness {
@@ -1623,6 +1654,7 @@ async function createServer() {
       '/api/download',
       '/web-voice-bot-complete.zip',
     ],
+    protectedApiLimiter,
     requireNetworkAuth
   );
 
@@ -2914,7 +2946,7 @@ async function createServer() {
     );
   });
 
-  app.use('/api/bot', requireApiGuard);
+  app.use('/api/bot', protectedApiLimiter, requireApiGuard);
   // Scope the 25 MB JSON payload cap exclusively to base64 voice uploads; keep all other JSON routes tight (256 KB).
   app.use('/api/bot/voice', express.json({ limit: '25mb' }));
   app.use(express.json({ limit: '256kb' }));
@@ -3326,7 +3358,7 @@ async function createServer() {
 
   app.post('/api/bot/chat', async (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const rawText = String(body.text ?? '');
+    const rawText = extractStrictString(body.text);
     const rate = checkRateLimit(getClientIp(req));
     if (!rate.allowed) {
       res.status(429).json({
@@ -3402,7 +3434,7 @@ async function createServer() {
 
     logJson('INFO', 'Voice audio normalized', {
       session_id: sessionId ?? '-',
-      input_bytes: rawBuf.length,
+      input_bytes: rawBuf.byteLength,
       output_mime: normalized.audioMimeType,
       duration_sec: normalized.durationSec,
       max_volume_db: normalized.maxVolumeDb,
@@ -3480,7 +3512,7 @@ async function createServer() {
         durationSec: normalized.durationSec,
         normalizeMs,
         totalVoicePipelineMs: Date.now() - tPipeline,
-        inputBytes: rawBuf.length,
+        inputBytes: rawBuf.byteLength,
       },
     });
   }
@@ -3490,7 +3522,7 @@ async function createServer() {
     '/api/bot/voice-stream',
     express.raw({ type: ['audio/*', 'application/octet-stream'], limit: '25mb' }),
     async (req, res) => {
-      const rawBuf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      const rawBuf = toStrictAudioBuffer(req.body);
       const rate = checkRateLimit(getClientIp(req));
       if (!rate.allowed) {
         res.status(429).json({
@@ -3499,7 +3531,7 @@ async function createServer() {
         return;
       }
       try {
-        if (rawBuf.length === 0) {
+        if (rawBuf.byteLength === 0) {
           res.status(400).json({ error: '未收到二進位錄音資料，請重新錄音。' });
           return;
         }
@@ -3541,7 +3573,7 @@ async function createServer() {
 
   app.post('/api/bot/voice', async (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const audioBase64 = String(body.audioBase64 ?? '').trim();
+    const audioBase64 = extractStrictString(body.audioBase64).trim();
     const rate = checkRateLimit(getClientIp(req));
     if (!rate.allowed) {
       res.status(429).json({
@@ -3554,20 +3586,22 @@ async function createServer() {
       const authed = hasValidWebApiBearerToken(req);
       const userId = resolveUserId(authed, body.userId);
       const chatId = resolveChatId(authed, body.chatId, userId);
-      const mimeType = String(body.mimeType ?? 'audio/webm');
+      const mimeType = extractStrictString(body.mimeType) || 'audio/webm';
       const clientTranscript = sanitizeUserInput(
-        String(body.clientTranscript ?? ''),
+        extractStrictString(body.clientTranscript),
         MAX_TRANSCRIPT_CHARS
       );
       const isVoice = body.isVoice !== undefined ? Boolean(body.isVoice) : true;
-      const sessionId = body.sessionId ? String(body.sessionId).slice(0, 64) : undefined;
+      const sessionId = extractStrictString(body.sessionId)
+        ? extractStrictString(body.sessionId).slice(0, 64)
+        : undefined;
 
       if (!audioBase64) {
         res.status(400).json({ error: '未收到錄音資料，請重新錄音。' });
         return;
       }
 
-      const rawBuf = Buffer.from(audioBase64, 'base64');
+      const rawBuf = parseVoiceBase64Buffer(audioBase64);
       await processIncomingVoiceBuffer({
         res,
         botId,

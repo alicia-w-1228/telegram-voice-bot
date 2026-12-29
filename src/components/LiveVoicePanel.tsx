@@ -165,7 +165,10 @@ export function LiveVoicePanel() {
         return [
           ...prev.slice(-79),
           {
-            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            id:
+              typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+                ? crypto.randomUUID()
+                : `${Date.now()}-${prev.length + 1}`,
             role,
             text: clean,
             finished,
