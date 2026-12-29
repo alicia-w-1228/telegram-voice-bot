@@ -86,10 +86,10 @@ flowchart LR
 
 ### Option 1: Download Pre-Built Release (Easiest — Windows & Linux)
 
-Download the verified release archive for your OS from [**GitHub Releases**](https://github.com/alicia-w-1228/telegram-voice-bot/releases/latest) (each package includes pre-built `dist/`, `INSTALL.md`, `SHA256SUMS.txt`, and CycloneDX SBOMs):
+Download the verified release archive for your OS from [**GitHub Releases**](https://github.com/alicia-w-1228/telegram-voice-bot/releases/latest) (each package includes pre-built `dist/`, `INSTALL.md`, `docs/USER_GUIDE_VISUAL.md`, `SHA256SUMS.txt`, and CycloneDX SBOMs):
 
-- **Windows 11 / 10**: Download `telegram-voice-bot-v2.1.0-windows.zip` + `SHA256SUMS.txt` → verify `Get-FileHash .\telegram-voice-bot-v2.1.0-windows.zip -Algorithm SHA256` → extract → double-click **`Start-Windows.bat`** (or run `powershell -NoProfile -ExecutionPolicy Bypass -File .\start-win11.ps1`). Full guide: [`docs/release/INSTALL-WINDOWS.md`](docs/release/INSTALL-WINDOWS.md).
-- **Linux / macOS**: Download `telegram-voice-bot-v2.1.0-linux.tar.gz` + `SHA256SUMS.txt` → verify `sha256sum -c SHA256SUMS.txt --ignore-missing` → extract → run `chmod +x ./start-linux.sh && ./start-linux.sh`. Full guide: [`docs/release/INSTALL-LINUX.md`](docs/release/INSTALL-LINUX.md).
+- **Windows 11 / 10**: Download `telegram-voice-bot-v2.2.0-windows.zip` + `SHA256SUMS.txt` → verify `Get-FileHash .\telegram-voice-bot-v2.2.0-windows.zip -Algorithm SHA256` → extract → double-click **`Start-Windows.bat`** (or run `powershell -NoProfile -ExecutionPolicy Bypass -File .\start-win11.ps1`). Full guide: [`docs/release/INSTALL-WINDOWS.md`](docs/release/INSTALL-WINDOWS.md).
+- **Linux / macOS**: Download `telegram-voice-bot-v2.2.0-linux.tar.gz` + `SHA256SUMS.txt` → verify `sha256sum -c SHA256SUMS.txt --ignore-missing` → extract → run `chmod +x ./start-linux.sh && ./start-linux.sh`. Full guide: [`docs/release/INSTALL-LINUX.md`](docs/release/INSTALL-LINUX.md).
 
 ### Option 2: Docker Compose (Zero Local Runtime Setup)
 
@@ -166,11 +166,11 @@ Automatically detects host RAM and container cgroup limits to choose the safest 
 - **TTS**: Microsoft **Edge-TTS** (free, zero key), **OpenAI TTS**, local **Piper**, and **Gemini TTS** with graceful text-only degradation.
 
 ### Defense-in-Depth Security
-- **Prompt Injection Guard (Cross-Language SSOT)**: Single rule source ([`injection_rules.json`](telegram-voice-bot/bot/injection_rules.json)) compiled into both Python and TypeScript, featuring Unicode NFKC normalization, invisible/bidi character stripping, `<user_message>` delimiters, and output secret redaction (`AIza...`, `ghp_...`, `sk-...`, PEM private keys).
-- **BotGuard & Live Voice WebSocket Auth**: AES-256-GCM IP/UA-bound short-lived tokens, SHA-256 Proof-of-Work challenges, honeypot traps, burst/cadence detection, and **30-second single-use IP-bound tickets** (`POST /api/bot/live-ticket` + `Sec-WebSocket-Protocol` + same-origin check) keeping `GEMINI_API_KEY` strictly server-side.
-- **Fail-Closed Access Control**: Empty `ALLOWED_USER_IDS` denies all requests by default; non-loopback or reverse-proxied web requests require `WEB_API_TOKEN`; admin mutations support `ADMIN_API_TOKEN`.
-- **Zero-Secret Logging**: Structured JSON logger recursively redacts credentials across messages and nested metadata fields.
-- **Operator Baseline**: Review the [Pre-Deployment Security & Operations Checklist](docs/SECURITY_CHECKLIST.md) before exposing any instance beyond localhost.
+- **Prompt Injection Guard (Cross-Language SSOT)**: Single rule source ([`injection_rules.json`](telegram-voice-bot/bot/injection_rules.json)) compiled into both Python and TypeScript, featuring Unicode NFKC normalization, invisible/bidi character stripping, `<user_message>` delimiters, strict parameter-tampering guards (`server/voiceInputGuard.ts`), and output/log secret redaction (`AIza...`, `ghp_...`, `sk-...`, Telegram bot tokens, `redis://` credentials, PEM private keys).
+- **Backend-Enforced Fail-Closed Security Gate (`server/securityGate.ts`)**: Refuses startup (`exit 1`) on POSIX `.env != 0600`, Git-tracked `.env`, remote/proxied hosts without a 32+ char high-entropy `WEB_API_TOKEN`, or guessable `ALLOWED_USER_IDS=123456`; blocks AI/voice/live routes with `HTTP 403` and locks the UI behind `SecurityGatePanel` until resolved.
+- **BotGuard, Rate Limiting & Live WebSocket Auth**: Standard `express-rate-limit` across all non-liveness routes, AES-256-GCM IP/UA-bound short-lived tokens, SHA-256 Proof-of-Work challenges, honeypot traps, and **30-second single-use IP-bound tickets** (`POST /api/bot/live-ticket` + `Sec-WebSocket-Protocol` + same-origin check) keeping `GEMINI_API_KEY` strictly server-side.
+- **Default UI Privacy Masking & Zero-Secret Logging**: Masks `ALLOWED_USER_IDS`, chat `ID` input, chat `uid=***` badges, and Redis endpoints (`local-redis` / `remote-redis (masked)`) by default; structured JSON logger recursively redacts credentials.
+- **Operator Baseline**: Review the [Pre-Deployment Security & Operations Checklist](docs/SECURITY_CHECKLIST.md) and [Project TODO & Roadmap](docs/TODO.md).
 
 ### Built-In Observability & Compliance
 - **Endpoints**: `/health` (liveness), `/ready` (cached single-flight readiness), `/metrics` (Prometheus v0.0.4 exposition format), plus live UI telemetry charts.

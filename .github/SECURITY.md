@@ -6,8 +6,7 @@ Only the latest release receives security patches.
 
 ## Reporting a Vulnerability
 
-Open a GitHub Issue with `[SECURITY]` prefix (private). Do not file
-public issues for active vulnerabilities.
+Please report security vulnerabilities privately via **GitHub Security Advisories** (`Security` -> `Advisories` -> `Report a vulnerability` on this repository). Do **not** open public GitHub Issues for active security vulnerabilities.
 
 ## Response
 

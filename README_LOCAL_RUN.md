@@ -12,15 +12,16 @@ telegram-voice-bot/
 ├── Dockerfile              # Web 控制台多階段非 root 容器映像檔
 ├── docker-compose.yml      # 一鍵啟動 Web + Redis（含 --profile telegram）
 ├── package.json            # Node.js / Vite / Express（跨平台 clean 指令）
-├── server.ts               # Express + Gemini STT/AI/TTS + ffmpeg
-├── server/live/            # 零相依 RFC 6455 WebSocket 與 Gemini Live 即時語音代理
+├── server.ts               # Express + Gemini STT/AI/TTS + ffmpeg + express-rate-limit
+├── server/                 # 安全閘道 (securityGate.ts)、輸入型別防禦 (voiceInputGuard.ts)、RFC 6455 Gemini Live 代理 (live/)
 ├── bot_bridge.py           # 跨平台 Python 核心橋接（UTF-8 / Windows+Linux）
 ├── .env.example            # 環境變數範本（零真實金鑰）
-├── start-win11.ps1         # Windows 11 一鍵啟動腳本
-├── start-linux.sh          # Linux / macOS 一鍵啟動腳本
-├── docs/                   # 安全設計、開發規範、測試覆蓋矩陣與部署前檢查清單
-├── src/                    # Web Voice Bot 網頁前端（含「即時通話 Live」等 7 個分頁）
-└── telegram-voice-bot/     # Python 核心與 387 項自動化測試（根目錄另有 109 項 Node 測試）
+├── Start-Windows.bat       # Windows 雙擊啟動器（自動呼叫 start-win11.ps1）
+├── start-win11.ps1         # Windows 11 一鍵啟動腳本（含強制安全驗證）
+├── start-linux.sh          # Linux / macOS 一鍵啟動腳本（含強制安全驗證）
+├── docs/                   # 圖解操作手冊、安全設計、開發規範、測試覆蓋矩陣與待辦清單
+├── src/                    # Web Voice Bot 網頁前端（含「即時通話 Live」等 7 個分頁與預設遮罩保護）
+└── telegram-voice-bot/     # Python 核心與 394 項自動化測試（根目錄另有 127 項 Node 測試）
 ```
 
 ---
@@ -32,12 +33,12 @@ telegram-voice-bot/
    winget install Gyan.FFmpeg
    ```
    （安裝後請重開一個新的 PowerShell 視窗）
-2. 進到專案資料夾，執行一鍵啟動腳本：
+2. 進到專案資料夾，直接點兩下 **`Start-Windows.bat`**，或執行一鍵啟動腳本：
    ```powershell
-   powershell -ExecutionPolicy Bypass -File .\start-win11.ps1
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\start-win11.ps1
    ```
-3. 首次執行會自動以**隱藏輸入**引導設定 `.env` 中的 `GEMINI_API_KEY`，完成後即可啟動。
-4. 瀏覽器開啟 **http://localhost:3000**。
+3. 首次執行會自動以**隱藏輸入**引導設定 `.env` 中的 `GEMINI_API_KEY` 與必填的純數字 `ALLOWED_USER_IDS`（禁止留空或 `123456`），並自動鎖定 `.env` NTFS 專屬權限與執行後端安全閘道驗證。
+4. 瀏覽器開啟 **http://localhost:3000**（新手操作可搭配 [docs/USER_GUIDE_VISUAL.md](docs/USER_GUIDE_VISUAL.md)）。
 
 ---
 
@@ -51,8 +52,8 @@ telegram-voice-bot/
    ```bash
    chmod +x ./start-linux.sh && ./start-linux.sh
    ```
-3. 首次執行會自動建立 `.env`（並設權限為 `chmod 600`），依提示輸入 `GEMINI_API_KEY` 即可啟動。
-4. 本機瀏覽器開啟 **http://localhost:3000**（若部署於遠端 Linux IP，請設定 `WEB_API_TOKEN` 並掛載 HTTPS 以啟用麥克風權限）。
+3. 首次執行會自動建立 `.env`（並強制設定 `chmod 600`），依提示隱藏輸入 `GEMINI_API_KEY` 與必填的純數字 `ALLOWED_USER_IDS`，通過後端安全閘道驗證後即可啟動。
+4. 本機瀏覽器開啟 **http://localhost:3000**（若部署於遠端 Linux IP，必須設定 32 字元以上高強度 `WEB_API_TOKEN` 並掛載 HTTPS 以啟用麥克風權限）。
 
 ## 🛠️ 開發環境與資安防護一鍵建置（DeveloperSetting）
 

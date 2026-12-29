@@ -27,16 +27,7 @@
 
 ### 2.1 後端
 
-目前核心進入點為 `server.ts`，約 3,541 行。該檔案同時包含：
-
-- 環境與部署設定偵測。
-- Gemini 金鑰與用戶端建立。
-- ffmpeg 與 Python Bridge 執行。
-- 語音轉文字、文字回覆與語音合成。
-- API Guard、管理員驗證、Bot Guard 與速率限制。
-- Express application 建立與所有 HTTP routes。
-- ZIP、啟動器與前端靜態檔案下載。
-- 系統診斷、設定熱更新與日誌。
+目前核心進入點為 `server.ts`（約 3,868 行）。已先行拆出獨立模組：`guard/`（BotGuard）、`server/live/`（RFC 6455 WebSocket 與 Gemini Live 代理）、`server/securityGate.ts`、`server/voiceInputGuard.ts`、`server/domains/compliance/`、`clientIp.ts`、`actorIdentity.ts`、`promptGuard.ts`、`observability.ts`；但 `server.ts` 仍集中包含大部分 HTTP 路由、ffmpeg／Python Bridge 執行與狀態診斷。
 
 這會造成以下風險：
 
@@ -47,31 +38,21 @@
 
 ### 2.2 前端
 
-前端已具備 `components/`、`services/`、`utils/` 與 `types/`，但大型頁面與元件仍可能承擔資料取得、格式轉換、業務判斷與畫面呈現的多重責任。
+前端已具備 `components/`、`services/`、`utils/` 與 `types/`，並已啟用 `React.lazy` 分頁程式碼分割與 `JSZip` 延遲載入，但 `BotLiveConsole.tsx`（約 3,520 行）仍承擔多項狀態與畫面責任，列入後續重構待辦（見 `docs/TODO.md`）。
 
-重點包括：
+### 2.3 現有驗證能力（2026-12-29 已更新）
 
-- `src/App.tsx`負責整體頁面組合。
-- `src/components/`包含系統資源、診斷、報表、郵件與 Bot console 等功能區塊。
-- `src/services/`已開始區分第三方或資料存取服務。
-- 單一元件內的 state、API 呼叫與副作用仍需逐一盤點。
+`package.json` 目前已提供：
 
-### 2.3 現有驗證能力
+- `npm run dev` / `npm run build` / `npm run lint` / `npm run doctor` / `npm run clean`
+- `npm run test:unit`（127 項 Node/TS 單元測試，涵蓋 PromptGuard、BotGuard、SecurityGate、Live Voice、Observability、CodeQL 防禦等）
+- `npm run test:guard`（6 支安全規則、ReDoS、IP、身分與路徑守衛腳本）
+- Python 端另具 394 項 `pytest` 單元測試（覆蓋率 89%）
 
-`package.json`目前提供：
+重構前尚可補齊：
 
-- `npm run dev`
-- `npm run build`
-- `npm run lint`
-- `npm run doctor`
-- `npm run clean`
-
-重構前應補齊：
-
-- 單元測試腳本。
-- API 整合測試腳本。
-- React 元件測試腳本。
-- 測試覆蓋率門檻與 CI 執行方式。
+- 獨立的 Express HTTP 路由整合測試檔（目前由實機 E2E 與 Release Smoke Test 覆蓋）。
+- React 元件自動化測試腳本。
 
 ## 3. 重構架構
 
