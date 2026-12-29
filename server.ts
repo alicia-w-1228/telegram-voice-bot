@@ -7,7 +7,6 @@ import crypto from 'crypto';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import fs from 'fs';
-import JSZip from 'jszip';
 import net from 'net';
 import os from 'os';
 import path from 'path';
@@ -1643,7 +1642,7 @@ async function createServer() {
     });
   });
 
-  // Everything below except /health and /ready is non-public: the source ZIP, SBOM, supply-chain
+  // Everything below except /health and /ready is non-public: launcher scripts, SBOM, supply-chain
   // and compliance data, diagnostics and metrics must not be readable by unauthenticated callers.
   app.use(
     [
@@ -1652,7 +1651,6 @@ async function createServer() {
       '/api/observability',
       '/api/compliance',
       '/api/download',
-      '/web-voice-bot-complete.zip',
     ],
     protectedApiLimiter,
     requireNetworkAuth
@@ -3632,143 +3630,6 @@ async function createServer() {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Test runner failed' });
     }
   });
-
-  const ZIP_EXCLUDED_DIRS = new Set([
-    'node_modules',
-    'dist',
-    '.git',
-    '.aistudio',
-    '.venv',
-    'venv',
-    '__pycache__',
-    '.pytest_cache',
-    '.mypy_cache',
-    '.ruff_cache',
-    'htmlcov',
-    '.next',
-    '.cache',
-    'tmp',
-    'state',
-    'coverage',
-  ]);
-
-  const ZIP_EXCLUDED_FILES = new Set([
-    '.env',
-    '.env.local',
-    '.env.development',
-    '.env.development.local',
-    '.env.production',
-    '.env.production.local',
-    '.env.test',
-    '.env.test.local',
-    'firebase-applet-config.json',
-    'credentials.json',
-    'service-account.json',
-    '.coverage',
-    'coverage.xml',
-    '.ds_store',
-    'thumbs.db',
-  ]);
-
-  const ZIP_EXCLUDED_EXT_RE = /\.(?:zip|tar|gz|tgz|pyc|pyo|log|tmp|swp|bak|pem|key|p12|pfx)$/i;
-
-  async function buildCompleteProjectZipBuffer(): Promise<{ buffer: Buffer; fileCount: number }> {
-    const zip = new JSZip();
-    let fileCount = 0;
-
-    const walkDir = (absDir: string, relPrefix: string) => {
-      // eslint-disable-next-line security/detect-non-literal-fs-filename -- walks the project tree under __dirname only; symlinks skipped, no request-supplied path
-      const entries = fs.readdirSync(absDir, { withFileTypes: true });
-      for (const entry of entries) {
-        if (entry.isSymbolicLink()) continue;
-        const name = entry.name;
-        const absPath = path.join(absDir, name);
-        const relPath = relPrefix ? `${relPrefix}/${name}` : name;
-
-        if (entry.isDirectory()) {
-          if (ZIP_EXCLUDED_DIRS.has(name)) continue;
-          walkDir(absPath, relPath);
-          continue;
-        }
-
-        if (!entry.isFile()) continue;
-        const lower = name.toLowerCase();
-        if (ZIP_EXCLUDED_FILES.has(lower)) continue;
-        if (lower.startsWith('.env.') && lower !== '.env.example') continue;
-        if (ZIP_EXCLUDED_EXT_RE.test(lower)) continue;
-        // Skip oversized binary blobs (>10 MB) to keep source archive fast & clean
-        // eslint-disable-next-line security/detect-non-literal-fs-filename -- walks the project tree under __dirname only; symlinks skipped, no request-supplied path
-        const stat = fs.statSync(absPath);
-        if (stat.size > 10 * 1024 * 1024) continue;
-
-        const isExecutable =
-          lower.endsWith('.sh') ||
-          relPath.startsWith('.githooks/') ||
-          Boolean(stat.mode & 0o111);
-
-        // eslint-disable-next-line security/detect-non-literal-fs-filename -- walks the project tree under __dirname only; symlinks skipped, no request-supplied path
-        zip.file(relPath, fs.readFileSync(absPath), {
-          unixPermissions: isExecutable ? 0o755 : 0o644,
-        });
-        fileCount += 1;
-      }
-    };
-
-    walkDir(__dirname, '');
-
-    // Include the ISO/IEC 27036 governance document & metadata under docs/ so local/GitHub clones have full Compliance data
-    const governanceArtifact = loadIso27036GovernanceArtifact();
-    if (governanceArtifact.sourceAvailable && governanceArtifact.rawMarkdown) {
-      zip.file('docs/iso27036_supply_chain_governance.md', governanceArtifact.rawMarkdown, {
-        unixPermissions: 0o644,
-      });
-      zip.file(
-        'docs/iso27036_supply_chain_governance.md.metadata.json',
-        JSON.stringify(
-          {
-            summary: governanceArtifact.summary,
-            updatedAt: governanceArtifact.updatedAt,
-            userFacing: governanceArtifact.userFacing,
-          },
-          null,
-          2
-        ),
-        { unixPermissions: 0o644 }
-      );
-      fileCount += 2;
-    }
-
-    const buffer = await zip.generateAsync({
-      type: 'nodebuffer',
-      platform: 'UNIX',
-      compression: 'DEFLATE',
-      compressionOptions: { level: 6 },
-    });
-
-    return { buffer, fileCount };
-  }
-
-  const serveCompleteProjectZip: express.RequestHandler = async (_req, res) => {
-    try {
-      const { buffer, fileCount } = await buildCompleteProjectZipBuffer();
-      res.setHeader('Cache-Control', 'no-store');
-      res.setHeader('Content-Type', 'application/zip');
-      res.setHeader('Content-Disposition', 'attachment; filename="web-voice-bot-complete.zip"');
-      res.setHeader('Content-Length', String(buffer.length));
-      res.setHeader('X-Zip-File-Count', String(fileCount));
-      res.status(200).send(buffer);
-    } catch (err) {
-      logJson('ERROR', 'Failed to generate complete project ZIP archive', {
-        error: err instanceof Error ? err.message : String(err),
-      });
-      if (!res.headersSent) {
-        res.status(500).json({ error: 'Failed to package complete project ZIP archive.' });
-      }
-    }
-  };
-
-  app.get('/api/download/complete-zip', serveCompleteProjectZip);
-  app.get('/web-voice-bot-complete.zip', serveCompleteProjectZip);
 
   app.get('/api/download/launcher/:platform', (req, res) => {
     const platform = req.params.platform;

@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   Copy,
   Download,
-  ExternalLink,
   Loader2,
   Mic,
   Monitor,
@@ -376,11 +375,6 @@ export function BotLiveConsole() {
   const [downloadingLauncher, setDownloadingLauncher] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
   const [configSavedNotice, setConfigSavedNotice] = useState<string | null>(null);
-  const [downloadingZip, setDownloadingZip] = useState(false);
-  const [downloadNotice, setDownloadNotice] = useState<{ sizeLabel: string; url: string } | null>(
-    null
-  );
-  const [copiedDownloadUrl, setCopiedDownloadUrl] = useState(false);
 
   const [activeBotId, setActiveBotId] = useState('default');
   const [newBotName, setNewBotName] = useState('');
@@ -1689,49 +1683,6 @@ export function BotLiveConsole() {
     }
   };
 
-  const handleDownloadCompleteZip = async () => {
-    if (downloadingZip) return;
-    setDownloadingZip(true);
-    setStatusError(null);
-    setCopiedDownloadUrl(false);
-
-    const staticUrl = `${window.location.origin}/api/download/complete-zip`;
-    try {
-      const res = await fetch('/api/download/complete-zip', { cache: 'no-store' });
-      if (!res.ok) {
-        throw new Error(`下載失敗（HTTP ${res.status}）`);
-      }
-      const contentType = (res.headers.get('content-type') || '').toLowerCase();
-      if (contentType.includes('text/html')) {
-        throw new Error('伺服器回傳了 HTML 而非 ZIP 壓縮檔，請確認後端服務已啟動。');
-      }
-
-      const blob = await res.blob();
-      if (blob.size < 1024) {
-        throw new Error('壓縮檔內容異常過小，請重新整理後再試。');
-      }
-      const blobUrl = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = blobUrl;
-      anchor.download = 'web-voice-bot-complete.zip';
-      anchor.style.display = 'none';
-      document.body.appendChild(anchor);
-      anchor.click();
-      document.body.removeChild(anchor);
-      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
-
-      const fileCount = res.headers.get('x-zip-file-count');
-      setDownloadNotice({
-        sizeLabel: fileCount ? `${formatKb(blob.size)} · ${fileCount} 檔` : formatKb(blob.size),
-        url: staticUrl,
-      });
-    } catch (err) {
-      setStatusError(err instanceof Error ? err.message : '無法下載壓縮檔，請稍後再試。');
-    } finally {
-      setDownloadingZip(false);
-    }
-  };
-
   const handleSelectTargetOs = (osChoice: RuntimeOs) => {
     setTargetOs(osChoice);
     setCopiedCommands(false);
@@ -1778,16 +1729,6 @@ export function BotLiveConsole() {
       setStatusError(err instanceof Error ? err.message : '下載啟動腳本失敗。');
     } finally {
       setDownloadingLauncher(false);
-    }
-  };
-
-  const handleCopyDownloadUrl = async (url: string) => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopiedDownloadUrl(true);
-      window.setTimeout(() => setCopiedDownloadUrl(false), 2500);
-    } catch {
-      setStatusError(`無法自動複製，請手動複製此網址下載：${url}`);
     }
   };
 
@@ -1864,20 +1805,6 @@ export function BotLiveConsole() {
                 <span>Linux</span>
               </button>
             </div>
-
-            <button
-              type="button"
-              onClick={() => void handleDownloadCompleteZip()}
-              disabled={downloadingZip}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {downloadingZip ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-              ) : (
-                <Download className="w-3.5 h-3.5" aria-hidden="true" />
-              )}
-              <span>{downloadingZip ? '下載中...' : '下載完整專案 (.zip)'}</span>
-            </button>
 
             <button
               type="button"
@@ -1998,56 +1925,6 @@ export function BotLiveConsole() {
                 <li key={issue}>{issue}</li>
               ))}
             </ul>
-          </div>
-        )}
-
-        {downloadNotice && (
-          <div
-            role="status"
-            className="mt-4 px-4 py-3 bg-emerald-50 border border-emerald-200 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-emerald-900"
-          >
-            <div className="flex items-start gap-2.5 min-w-0">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
-              <div className="space-y-0.5 min-w-0">
-                <p className="font-semibold">
-                  已觸發下載 <span className="font-mono">web-voice-bot-complete.zip</span>（{downloadNotice.sizeLabel}）
-                </p>
-                <p className="text-emerald-800/90">
-                  若預覽視窗攔截自動下載，可點右側「開新分頁下載」或「複製網址」到瀏覽器新分頁下載（亦可切至 Email Patch 分頁寄到信箱）。
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <a
-                href={downloadNotice.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-emerald-900 bg-white border border-emerald-300 hover:bg-emerald-100/60 rounded-md transition-colors whitespace-nowrap"
-              >
-                <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>開新分頁下載</span>
-              </a>
-              <button
-                type="button"
-                onClick={() => void handleCopyDownloadUrl(downloadNotice.url)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 rounded-md transition-colors whitespace-nowrap cursor-pointer"
-              >
-                {copiedDownloadUrl ? (
-                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                )}
-                <span>{copiedDownloadUrl ? '已複製網址' : '複製網址'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setDownloadNotice(null)}
-                aria-label="關閉下載通知"
-                className="p-1 text-emerald-700 hover:text-emerald-900 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
           </div>
         )}
 

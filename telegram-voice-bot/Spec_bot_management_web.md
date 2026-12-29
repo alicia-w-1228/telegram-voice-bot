@@ -104,7 +104,7 @@ Python 端要做的改動：
 | 類別 | 路徑 | 保護 |
 | --- | --- | --- |
 | 公開 | `/health`、`/ready`、前端靜態檔案 | `/ready` 與靜態檔案經全域 `express-rate-limit`；`/health` 無認證不含機密 |
-| 受保護（網路層＋限流） | `/metrics`、`/api/security/gate`、`/api/observability/*`、`/api/compliance/*`、`/api/download/*`、`/web-voice-bot-complete.zip` | `protectedApiLimiter` + `requireNetworkAuth` |
+| 受保護（網路層＋限流） | `/metrics`、`/api/security/gate`、`/api/observability/*`、`/api/compliance/*`、`/api/download/*` | `protectedApiLimiter` + `requireNetworkAuth` |
 | 受保護（網路層＋應用層＋安全閘道） | `/api/bot/*`（含 `/api/bot/live-ws`） | `protectedApiLimiter` + `requireApiGuard` + BotGuard + `requireSecurityGate`（AI／語音／即時通話） |
 | 額外管理權杖 | `/api/bot/config`、`/api/bot/run-tests`、`/api/bot/bots` 的寫入、供應鏈檢查清單 | 有設 `ADMIN_API_TOKEN` 時另需管理權杖 |
 
@@ -193,7 +193,7 @@ bot 不能因為後台或 Redis 出問題而停擺，也不能因此放寬權限
 - [ ] **記憶體：** 三個服務加 Redis 同時運作並處理一則語音回覆時，主機沒有觸發 OOM，swap 使用量維持在實測後訂出的上限內。
 - [ ] **Redis 邊界：** 從主機外部連不上 Redis 的 6379 port。
 - [ ] **對話記憶：** 連續追問時 bot 能參照前文；超過設定的輪數或 TTL 後會遺忘；清除功能生效。
-- [x] **非公開路由全部受保護（完成日期：2026-12-29）：** 沒設 `WEB_API_TOKEN` 時，從非本機位址（含雲端模式）請求 `/metrics`、`/api/security/gate`、`/api/observability/*`、`/api/compliance/*`、`/api/download/*`、`/web-voice-bot-complete.zip`、`/api/bot/*`，都回 `401` 或 `403`；只有 `/health` 與 `/ready` 能存取。
+- [x] **非公開路由全部受保護（完成日期：2026-12-29）：** 沒設 `WEB_API_TOKEN` 時，從非本機位址（含雲端模式）請求 `/metrics`、`/api/security/gate`、`/api/observability/*`、`/api/compliance/*`、`/api/download/*`、`/api/bot/*`，都回 `401` 或 `403`；只有 `/health` 與 `/ready` 能存取。
 - [x] **反向代理不被當成本機（完成日期：2026-12-29）：** 從 127.0.0.1 發出但帶 `X-Forwarded-For`（或 `Forwarded`、`X-Real-IP`、`X-Forwarded-Proto`）的請求，在沒設 token 時回 `403`（並於 Linux/Windows Release Smoke Test 自動驗證）。
 - [x] **有 token 才放行（完成日期：2026-12-29）：** 設定 `WEB_API_TOKEN` 後，不帶或帶錯 token 回 `401`；帶正確 token 的受保護路由回 `200`（`/api/bot/*` 另需通過 BotGuard 與 Security Gate）。
 - [x] **本機使用不受影響（完成日期：2026-12-29）：** 不設 token、直接用 `http://localhost` 開啟網頁，不出現輸入視窗，所有面板正常載入。

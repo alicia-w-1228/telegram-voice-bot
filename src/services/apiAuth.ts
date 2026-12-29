@@ -1,4 +1,4 @@
-// 後端非公開路由（/api/*、/metrics、原始碼 ZIP）要求 WEB_API_TOKEN。
+// 後端非公開路由（/api/*、/metrics）要求 WEB_API_TOKEN。
 // 這裡在程式進入點包裝 window.fetch：只對「同源」且「受保護」的路徑自動帶上
 // `Authorization: Bearer <token>`，並在伺服器回 401（或要求 WEB_API_TOKEN 的 403）時通知 UI 要使用者輸入。
 // 其他網域（GitHub、Google 等）完全不處理，token 不會送出去。
@@ -6,7 +6,7 @@
 const TOKEN_KEY = 'webApiToken';
 export const API_AUTH_REQUIRED_EVENT = 'web-api-auth-required';
 
-const PROTECTED_PATHS = [/^\/api\//, /^\/metrics$/, /^\/web-voice-bot-complete\.zip$/];
+const PROTECTED_PATHS = [/^\/api\//, /^\/metrics$/];
 
 // sessionStorage：關閉分頁就清除，比 localStorage 保留更短，被讀走的時間窗也更小。
 export function getApiToken(): string {

@@ -16,6 +16,7 @@
 - [x] **清除最後一處舊模板名稱 `RepoFetch`** — `完成日期：2026-12-29`（PR #101–#102、`index.html`、`src/App.tsx`）
 - [x] **發布經 Linux + Windows 雙平台實機 Smoke Test 驗證之正式版 `v2.2.0`** — `完成日期：2026-12-29`（含 `SHA256SUMS.txt` 與 CycloneDX SBOM）
 - [x] **逐檔開啟比對全專案 23 份 Markdown 文件並修正所有與程式不相符之處** — `完成日期：2026-12-29`（同步 `README.md`、`README.zh-TW.md`、`README_LOCAL_RUN.md`、`.github/SECURITY.md`、`docs/安全設計與取捨.md`、`docs/開發安全規範.md`、`docs/開發者說明.md`、`telegram-voice-bot/README.md`、`telegram-voice-bot/VERSION_UPDATE.md`、`telegram-voice-bot/Spec_bot_management_web.md`、`refactory.md`、`LOAD_TEST_REPORT.md`）
+- [x] **移除 `Email / ZIP` 分頁、Gmail／Firebase OAuth 服務與後端專案 ZIP 動態打包端點** — `完成日期：2026-12-29`（刪除 `EmailDeliveryPanel.tsx`、`gmail.ts`、`googleAuth.ts`、移除 `/api/download/complete-zip` 與 `/web-voice-bot-complete.zip`，並卸載 `firebase` 精簡 147 個套件）
 
 ---
 

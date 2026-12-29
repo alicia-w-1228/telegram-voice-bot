@@ -157,7 +157,6 @@ cp .env.example .env && chmod 600 .env
 | **系統資源** | 即時排隊深度、回應延遲、Prometheus 指標與告警設定 | 選用（管理／開發） |
 | **Compliance** | ISO/IEC 27036 供應商風險盤點、CycloneDX 1.5 SBOM 匯出 | 選用（合規／稽核） |
 | **壓測報告** | 檢視壓力測試圖表與 PDF 報表匯出 | 選用（效能評估） |
-| **Email / ZIP** | 打包下載專案 ZIP 或透過 Google OAuth 寄送報告 | 選用 |
 | **GitHub Explorer** | 貼上 GitHub 網址快速檢視原始碼樹與檔案 | 選用 |
 
 ### 自適應資源分級（支援 Linux `cgroup` v1/v2）
@@ -178,7 +177,7 @@ cp .env.example .env && chmod 600 .env
 ### 縱深防禦安全架構
 - **跨語言單一來源 Prompt Injection 防護**：Python 與 TypeScript 共用同一份規則檔（[`injection_rules.json`](telegram-voice-bot/bot/injection_rules.json)），具備 Unicode NFKC 正規化、隱藏／雙向控制字元清除、`<user_message>` 邊界隔離、參數竄改型別防禦（`server/voiceInputGuard.ts`），以及輸出與日誌機密遮罩（`AIza...`、`ghp_...`、`sk-...`、Telegram Bot Token、`redis://` 密碼與 PEM 私鑰）。
 - **後端強制安全閘道（Fail-Closed Security Gate：`server/securityGate.ts`）**：若 POSIX `.env` 權限非 `0600`、`.env` 被 Git 追蹤、非本機或反向代理未設 32 字元以上高強度 `WEB_API_TOKEN`、或包含禁用 ID `123456`，啟動直接拒絕（`exit 1`）；執行期於 AI／語音／即時通話端點回傳 `HTTP 403` 並鎖定操作畫面。
-- **BotGuard、雙層速率限制與即時通話 WebSocket 驗證**：全站非 `/health` 路由掛載標準 `express-rate-limit`、AES-256-GCM 綁定 IP/UA 短期權杖、SHA-256 Proof-of-Work 驗證、蜜罐陷阱；即時通話採用 **30 秒單次使用、綁定 IP 的通行證**（`POST /api/bot/live-ticket` + `Sec-WebSocket-Protocol` + 同源 `Origin` 驗證），確保 `GEMINI_API_KEY` 絕不離開伺服器。
+- **BotGuard、雙層速率限制與即時通話 WebSocket 驗證**：全站非 `/health` 路由掛載標準 `express-rate-limit`、AES-256-GCM 綁定 IP/UA 短期權杖、SHA-256 Proof-of-Work 驗證、隱藏表單欄位蜜罐（Form Honeypot）；即時通話採用 **30 秒單次使用、綁定 IP 的通行證**（`POST /api/bot/live-ticket` + `Sec-WebSocket-Protocol` + 同源 `Origin` 驗證），確保 `GEMINI_API_KEY` 絕不離開伺服器。
 - **預設介面去敏遮罩與零機密日誌**：介面預設遮罩 `ALLOWED_USER_IDS`、對話 `ID`、氣泡 `uid=***` 與 Redis 端點（`local-redis` / `remote-redis (masked)`）；結構化 JSON 日誌器會遞迴遮蔽所有憑證。
 - **部署前基線與待辦追蹤**：上線前請核對 [部署前安全與維運自我檢查清單](docs/SECURITY_CHECKLIST.md)，追蹤中的改進與規劃見 [專案待辦清單（docs/TODO.md）](docs/TODO.md)。
 
