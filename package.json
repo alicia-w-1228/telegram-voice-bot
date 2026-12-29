@@ -27,7 +27,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "start": "node server.ts",
+    "start": "tsx server.ts",
     "build": "vite build",
     "preview": "vite preview",
     "doctor": "node scripts/doctor.mjs",
@@ -51,6 +51,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "recharts": "3.11.1",
+    "tsx": "4.23.15",
     "vite": "8.3.8"
   },
   "devDependencies": {
@@ -61,7 +62,6 @@
     "autoprefixer": "10.7.0",
     "esbuild": "0.28.2",
     "tailwindcss": "4.3.5",
-    "tsx": "4.23.15",
     "typescript": "7.0.2"
   },
   "allowScripts": {

@@ -91,6 +91,23 @@ jobs:
           npm run test:guard
           npm run test:unit
           npm run build
+      - name: Smoke test (npm start)
+        run: |
+          set -euo pipefail
+          SMOKE_KEY="SmokeTest$(printf 'A%.0s' {1..30})"
+          HOST=127.0.0.1 PORT=3102 NODE_ENV=production \
+            GEMINI_API_KEY="$SMOKE_KEY" ALLOWED_USER_IDS="10001" \
+            npm start >/tmp/ci-npm-start.log 2>&1 &
+          SRV_PID=$!
+          trap 'kill "$SRV_PID" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:3102/health | grep -q '"status":"ok"'; then
+              break
+            fi
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:3102/health | grep -q '"status":"ok"' || { cat /tmp/ci-npm-start.log; exit 1; }
+          curl -sf http://127.0.0.1:3102/ | grep -qi '<html' || { cat /tmp/ci-npm-start.log; exit 1; }
 
   build:
     needs: security
