@@ -2,6 +2,8 @@
 
 Nov 19, 2026 · @Alicia.W
 
+> **架構決議更新（2026-12-29 · ADR-01 已核准）**：經專案擁有者正式拍板，Issue #22 由現有 **Node/Express + React + Python** 管理控制台與 `RuntimeConfigManager` 實作完成，**不再另建 ASP.NET Core／Blazor 版本**（避免在 1C/1G 主機引入第三套執行期）。本檔內已驗證的安全邊界與熱重載需求已正式轉由 [`openspec/changes/align-issues-22-25-26/`](../openspec/changes/align-issues-22-25-26/proposal.md) 承接。
+
 ## 背景與目標
 
 後台讓管理者在網頁上修改 Telegram Voice Bot 的設定，改完不必重啟 bot 就能生效（對應 issue #22）。
