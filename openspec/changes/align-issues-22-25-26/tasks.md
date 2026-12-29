@@ -12,12 +12,12 @@
 - [x] **1.4** 新增單元測試 `telegram-voice-bot/tests/test_memory_persistence.py`：覆蓋重啟還原、TTL 過期清除、`max_turns`/`max_chats` 上限、`/reset` 持久刪除、Redis 故障降級、以及竄改歷史角色重過濾（OWASP LLM04）（`完成日期：2026-12-29`）。
 
 ## Phase 2: Pluggable TTS Provider Hardening（Issue #25）
-- [ ] **2.1** 在 `telegram-voice-bot/bot/tts_provider.py` 為 `TTSProvider` 加上 `audio_format` 屬性，修復 `PiperTTSProvider`（改輸出含標頭 WAV 並檢查 `.onnx` 路徑防遍歷）。
-- [ ] **2.2** 更新 `telegram-voice-bot/bot/worker.py` 與 `bridge_lib/voice.py` 音訊串接管線：支援將非 MP3（WAV）透過受限 `ffmpeg -threads 1` 統一正規化為可播放 MP3。
-- [ ] **2.3** 加入 `TTS_FALLBACK_PROVIDER`（`edge|none`）備援降級鏈與 `tts_fallback_total` Prometheus 指標。
-- [ ] **2.4** 在 `server.ts` 新增受保護端點 `GET /api/bot/tts/probe`（回報 `edge`/`openai`/`piper` 可用性與缺件原因，零金鑰外洩），並在 `POST /api/bot/config` 加入 `TTS_API_BASE` 防 SSRF 驗證與切換前置檢核。
-- [ ] **2.5** 更新 `src/components/BotLiveConsole.tsx` 設定面板，補上 `TTS_MODEL`、`TTS_API_BASE`、`PIPER_MODEL_PATH`、`TTS_FALLBACK_PROVIDER` 與各引擎可用燈號。
-- [ ] **2.6** 新增雙端測試：Python `test_tts_provider.py`（覆蓋 Piper WAV 正規化、路徑遍歷拒絕、fallback 降級）與 Node `tests/unit/tts-probe.test.ts`（覆蓋探測零外洩與 SSRF 阻擋）。
+- [x] **2.1** 在 `telegram-voice-bot/bot/tts_provider.py` 為 `TTSProvider` 加上 `audio_format` 屬性，修復 `PiperTTSProvider`（改輸出含標頭 WAV 並檢查 `.onnx` 路徑防遍歷）（`完成日期：2026-12-29`）。
+- [x] **2.2** 更新 `telegram-voice-bot/bot/worker.py` 與 `bridge_lib/voice.py` 音訊串接管線：支援將非 MP3（WAV）透過受限 `ffmpeg -threads 1` 統一正規化為可播放 MP3（`完成日期：2026-12-29`）。
+- [x] **2.3** 加入 `TTS_FALLBACK_PROVIDER`（`edge|none`）備援降級鏈與 `tts_fallback_total` Prometheus 指標（`完成日期：2026-12-29`）。
+- [x] **2.4** 在 `server.ts` 新增受保護端點 `GET /api/bot/tts/probe`（回報 `edge`/`openai`/`piper` 可用性與缺件原因，零金鑰外洩），並在 `POST /api/bot/config` 加入 `TTS_API_BASE` 防 SSRF 驗證與切換前置檢核（`完成日期：2026-12-29`）。
+- [x] **2.5** 更新 `src/components/BotLiveConsole.tsx` 設定面板，補上 `TTS_MODEL`、`TTS_API_BASE`、`PIPER_MODEL_PATH`、`TTS_FALLBACK_PROVIDER` 與各引擎可用燈號（`完成日期：2026-12-29`）。
+- [x] **2.6** 新增雙端測試：Python `test_tts_provider.py`（覆蓋 Piper WAV 正規化、路徑遍歷拒絕、fallback 降級）與 Node `tests/unit/tts-probe.test.ts`（覆蓋探測零外洩與 SSRF 阻擋）（`完成日期：2026-12-29`）。
 
 ## Phase 3: Dynamic Admin Config & Sub-Second Hot Reload（Issue #22）
 - [ ] **3.1** 建立 `telegram-voice-bot/bot/runtime_config.py`（`RuntimeConfigManager`）：支援 Redis `tvb:runtime_config` + Pub/Sub `tvb:config_reload` 訂閱，以及無 Redis 時 `runtime-config.json`（500ms `mtime` 輪詢）雙模式熱重載，損毀 payload 保持最後有效設定（Fail-Closed）。

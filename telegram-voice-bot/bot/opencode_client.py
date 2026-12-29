@@ -16,7 +16,7 @@ from bot.config import (
     build_system_prompt,
 )
 from bot.retry import request_with_retry
-from bot.tts_provider import get_tts_provider
+from bot.tts_provider import synthesize_with_fallback
 
 logger = logging.getLogger(__name__)
 
@@ -367,5 +367,5 @@ async def chat_stream(
 
 
 async def tts(text: str) -> bytes:
-    """Synthesize speech via the configured TTSProvider."""
-    return await get_tts_provider().synthesize(text)
+    """Synthesize speech via the configured TTSProvider with optional fallback."""
+    return await synthesize_with_fallback(text)

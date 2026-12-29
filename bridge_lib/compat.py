@@ -89,12 +89,26 @@ from bot.redis_client import (  # noqa: F401  # pylint: disable=unused-import
 from bot.resource_profile import resolve_deployment_profile
 
 try:
-    from bot.tts_provider import get_tts_provider  # pylint: disable=unused-import
+    from bot.tts_provider import (  # pylint: disable=unused-import
+        get_tts_provider,
+        synthesize_with_fallback,
+    )
 except ImportError:  # pragma: no cover - bare Python fallback
 
-    def get_tts_provider(provider_name: str, voice_name: str):  # type: ignore[misc]
+    def get_tts_provider(provider_name: str, voice_name: str, **_kwargs):  # type: ignore[misc]
         raise RuntimeError(
             f"TTS provider '{provider_name}' ({voice_name}) requires /opt/bot-venv packages (edge-tts/httpx)"
+        )
+
+    async def synthesize_with_fallback(  # type: ignore[misc]
+        text: str,
+        *,
+        provider_name: str = "edge",
+        voice: str = "zh-TW-HsiaoChenNeural",
+        **_kwargs,
+    ) -> bytes:
+        raise RuntimeError(
+            f"TTS provider '{provider_name}' ({voice}) requires /opt/bot-venv packages (edge-tts/httpx)"
         )
 
 
@@ -168,8 +182,15 @@ LEGACY_DEFAULT_ALLOWLIST = "123456"
 
 DEFAULT_CONFIG: dict[str, str | int] = {
     "ALLOWED_USER_IDS": ENV_ALLOWED_USER_IDS,
-    "TTS_PROVIDER": "edge",
-    "TTS_VOICE": "zh-TW-HsiaoChenNeural",
+    "TTS_PROVIDER": os.environ.get("TTS_PROVIDER", "edge").strip() or "edge",
+    "TTS_VOICE": os.environ.get("TTS_VOICE", "zh-TW-HsiaoChenNeural").strip()
+    or "zh-TW-HsiaoChenNeural",
+    "TTS_MODEL": os.environ.get("TTS_MODEL", "tts-1").strip() or "tts-1",
+    "TTS_API_BASE": os.environ.get("TTS_API_BASE", "https://api.openai.com/v1").strip()
+    or "https://api.openai.com/v1",
+    "PIPER_MODEL_PATH": os.environ.get("PIPER_MODEL_PATH", "").strip(),
+    "TTS_FALLBACK_PROVIDER": os.environ.get("TTS_FALLBACK_PROVIDER", "edge").strip()
+    or "edge",
     "BOT_WORKERS": ACTIVE_PROFILE.bot_workers,
     "CONCURRENT_UPDATES": ACTIVE_PROFILE.concurrent_updates,
     "BOT_QUEUE_MAXSIZE": ACTIVE_PROFILE.bot_queue_maxsize,

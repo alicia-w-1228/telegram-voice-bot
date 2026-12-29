@@ -42,6 +42,10 @@ TTS_API_KEY = get("TTS_API_KEY", "")
 TTS_MODEL = get("TTS_MODEL", "tts-1")
 PIPER_BIN = get("PIPER_BIN", "piper")
 PIPER_MODEL_PATH = get("PIPER_MODEL_PATH", "")
+_raw_tts_fallback = get("TTS_FALLBACK_PROVIDER", "edge").strip().lower()
+TTS_FALLBACK_PROVIDER = (
+    _raw_tts_fallback if _raw_tts_fallback in ("edge", "none") else "edge"
+)
 
 # Remote transcription (OpenAI-compatible). Groq free tier by default.
 # Set WHISPER_URL to use a self-hosted server instead (no API key required).

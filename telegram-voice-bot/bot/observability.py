@@ -225,6 +225,10 @@ class MetricsRegistry:
             "conversation_persistence_errors_total",
             "Total number of L2 conversation persistence failures (degraded safely to L1 memory).",
         )
+        self.tts_fallback_total = Counter(
+            "tts_fallback_total",
+            "Total number of TTS provider fallbacks (e.g., openai/piper -> edge).",
+        )
 
     def reset(self) -> None:
         self.queue_depth.reset()
@@ -237,6 +241,7 @@ class MetricsRegistry:
         self.bot_guard_blocked_total.reset()
         self.bot_guard_challenged_total.reset()
         self.conversation_persistence_errors_total.reset()
+        self.tts_fallback_total.reset()
 
     def render_prometheus(self) -> str:
         sections: list[str] = []
@@ -251,6 +256,7 @@ class MetricsRegistry:
             self.bot_guard_blocked_total,
             self.bot_guard_challenged_total,
             self.conversation_persistence_errors_total,
+            self.tts_fallback_total,
         ):
             sections.append("\n".join(metric.render()))
         return "\n\n".join(sections) + "\n"

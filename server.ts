@@ -59,6 +59,10 @@ import {
   shouldSendHsts,
 } from './server/owaspHeaders.ts';
 import {
+  probeTtsProviders,
+  validateTtsConfigUpdate,
+} from './server/ttsConfigGuard.ts';
+import {
   buildIso27036AuditSnapshot,
   generateProjectSbom,
   loadIso27036GovernanceArtifact,
@@ -3164,6 +3168,10 @@ async function createServer() {
           ALLOWED_USER_IDS: '',
           TTS_PROVIDER: 'edge',
           TTS_VOICE: 'zh-TW-HsiaoChenNeural',
+          TTS_MODEL: 'tts-1',
+          TTS_API_BASE: 'https://api.openai.com/v1',
+          PIPER_MODEL_PATH: '',
+          TTS_FALLBACK_PROVIDER: 'edge',
           BOT_WORKERS: 1,
           CONCURRENT_UPDATES: 1,
           BOT_QUEUE_MAXSIZE: 10,
@@ -3365,9 +3373,21 @@ async function createServer() {
     }
   });
 
+  app.get('/api/bot/tts/probe', (req, res) => {
+    if (!verifyOptionalAdminToken(req, res)) return;
+    const report = probeTtsProviders(process.env);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, ...report });
+  });
+
   app.post('/api/bot/config', async (req, res) => {
     if (!verifyOptionalAdminToken(req, res)) return;
     const body = (req.body ?? {}) as Record<string, unknown>;
+    const ttsValidation = validateTtsConfigUpdate(body, process.env);
+    if (!ttsValidation.ok) {
+      res.status(400).json({ ok: false, error: ttsValidation.error ?? 'TTS 設定驗證失敗。' });
+      return;
+    }
     try {
       const data = await runPythonBridge('config', body);
       res.json(data);
