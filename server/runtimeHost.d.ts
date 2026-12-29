@@ -1,6 +1,7 @@
-export function isCloudHostedRuntime(env?: Record<string, string | undefined>): boolean;
+/* eslint-disable no-unused-vars */
+export function isCloudHostedRuntime(_env?: Record<string, string | undefined>): boolean;
 export function resolveListenHost(
-  env?: Record<string, string | undefined>,
-  envMap?: Record<string, string | undefined>
+  _env?: Record<string, string | undefined>,
+  _envMap?: Record<string, string | undefined>
 ): string;
-export function isLoopbackHost(host: string): boolean;
+export function isLoopbackHost(_host: string): boolean;

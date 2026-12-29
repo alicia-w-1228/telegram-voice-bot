@@ -186,6 +186,9 @@ async function main() {
 
   // 3. .env, GEMINI_API_KEY, ALLOWED_USER_IDS & HOST exposure check (never prints secrets!)
   const envPath = path.join(ROOT, '.env');
+  // nosemgrep: javascript.pathtraversal.rule-non-literal-fs-filename
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- fixed repo-root .env path resolved from __dirname
+  const envExists = fs.existsSync(envPath);
   const envMap = parseEnvFile(envPath);
   const apiKey = (process.env.GEMINI_API_KEY ?? envMap.GEMINI_API_KEY ?? '').trim();
 
@@ -194,7 +197,7 @@ async function main() {
       'GEMINI_API_KEY 未設定',
       cloudRuntime
         ? '雲端環境變數 / Secrets 尚未注入 GEMINI_API_KEY'
-        : fs.existsSync(envPath)
+        : envExists
           ? '.env 存在但 GEMINI_API_KEY 為空'
           : '找不到 .env 檔案',
       cloudRuntime
@@ -220,7 +223,9 @@ async function main() {
   }
 
   // 3a. POSIX .env permission enforcement (must be 0600 or stricter)
-  if (!IS_WIN && fs.existsSync(envPath)) {
+  if (!IS_WIN && envExists) {
+    // nosemgrep: javascript.pathtraversal.rule-non-literal-fs-filename
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- fixed repo-root .env path resolved from __dirname
     const stat = fs.statSync(envPath);
     if ((stat.mode & 0o077) !== 0) {
       const octal = (stat.mode & 0o777).toString(8).padStart(4, '0');
