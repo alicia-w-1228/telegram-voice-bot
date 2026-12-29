@@ -60,8 +60,12 @@ import {
 } from './server/owaspHeaders.ts';
 import {
   probeTtsProviders,
-  validateTtsConfigUpdate,
 } from './server/ttsConfigGuard.ts';
+import {
+  publishRuntimeConfig,
+  readTelegramBotRuntimeStatus,
+  validateRuntimeConfigUpdate,
+} from './server/runtimeConfigStore.ts';
 import {
   buildIso27036AuditSnapshot,
   generateProjectSbom,
@@ -3172,14 +3176,18 @@ async function createServer() {
           TTS_API_BASE: 'https://api.openai.com/v1',
           PIPER_MODEL_PATH: '',
           TTS_FALLBACK_PROVIDER: 'edge',
+          WHISPER_MODEL: 'whisper-large-v3-turbo',
+          WHISPER_LANGUAGE: 'zh',
           BOT_WORKERS: 1,
           CONCURRENT_UPDATES: 1,
           BOT_QUEUE_MAXSIZE: 10,
           CONVERSATION_MAX_TURNS: 6,
+          CONVERSATION_TTL_SEC: 3600,
           DAILY_REQUEST_LIMIT: 50,
           TTS_TIMEOUT_SEC: 15,
           FFMPEG_TIMEOUT_SEC: 30,
           [LLM_OUTPUT_LIMIT_KEY]: DEFAULT_LLM_OUTPUT_LIMIT,
+          CUSTOM_SYSTEM_PROMPT_APPENDIX: '',
         },
         deploymentProfile: detectServerDeploymentProfile(),
         activeBots: [
@@ -3380,17 +3388,40 @@ async function createServer() {
     res.json({ ok: true, ...report });
   });
 
+  app.get('/api/bot/runtime-status', async (req, res) => {
+    if (!verifyOptionalAdminToken(req, res)) return;
+    try {
+      const status = await readTelegramBotRuntimeStatus(process.env);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, ...status });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to read Telegram Bot runtime status',
+      });
+    }
+  });
+
   app.post('/api/bot/config', async (req, res) => {
     if (!verifyOptionalAdminToken(req, res)) return;
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const ttsValidation = validateTtsConfigUpdate(body, process.env);
-    if (!ttsValidation.ok) {
-      res.status(400).json({ ok: false, error: ttsValidation.error ?? 'TTS 設定驗證失敗。' });
+    const validation = validateRuntimeConfigUpdate(body, process.env);
+    if (!validation.ok || !validation.sanitized) {
+      res.status(400).json({ ok: false, error: validation.error ?? '動態設定驗證失敗。' });
       return;
     }
     try {
-      const data = await runPythonBridge('config', body);
-      res.json(data);
+      const data = await runPythonBridge<{ ok?: boolean; config?: Record<string, unknown> }>(
+        'config',
+        validation.sanitized
+      );
+      const mergedConfig = data.config ?? validation.sanitized;
+      const published = await publishRuntimeConfig(mergedConfig, process.env);
+      res.json({
+        ...data,
+        runtimeConfigVersion: published.document.version,
+        syncChannels: published.syncChannels,
+      });
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Config update failed' });
     }

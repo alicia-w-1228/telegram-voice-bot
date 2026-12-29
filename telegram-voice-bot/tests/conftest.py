@@ -44,7 +44,18 @@ def _no_external_network(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _isolate_state_dir(tmp_path, monkeypatch):
-    """Isolate STATE_DIR per test so SQLite conversation history never leaks across runs."""
+    """Isolate STATE_DIR and runtime config per test so files never leak across runs."""
     import bot.config
+    from bot.runtime_config import set_runtime_config_manager
 
-    monkeypatch.setattr(bot.config, "STATE_DIR", tmp_path / "state")
+    state_dir = tmp_path / "state"
+    monkeypatch.setattr(bot.config, "STATE_DIR", state_dir)
+    monkeypatch.setattr(
+        bot.config, "RUNTIME_CONFIG_PATH", state_dir / "runtime-config.json"
+    )
+    monkeypatch.setattr(
+        bot.config, "BOT_HEARTBEAT_PATH", state_dir / "bot-heartbeat.json"
+    )
+    set_runtime_config_manager(None)
+    yield
+    set_runtime_config_manager(None)

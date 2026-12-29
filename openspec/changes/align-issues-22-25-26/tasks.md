@@ -20,13 +20,13 @@
 - [x] **2.6** 新增雙端測試：Python `test_tts_provider.py`（覆蓋 Piper WAV 正規化、路徑遍歷拒絕、fallback 降級）與 Node `tests/unit/tts-probe.test.ts`（覆蓋探測零外洩與 SSRF 阻擋）（`完成日期：2026-12-29`）。
 
 ## Phase 3: Dynamic Admin Config & Sub-Second Hot Reload（Issue #22）
-- [ ] **3.1** 建立 `telegram-voice-bot/bot/runtime_config.py`（`RuntimeConfigManager`）：支援 Redis `tvb:runtime_config` + Pub/Sub `tvb:config_reload` 訂閱，以及無 Redis 時 `runtime-config.json`（500ms `mtime` 輪詢）雙模式熱重載，損毀 payload 保持最後有效設定（Fail-Closed）。
-- [ ] **3.2** 將 `handlers.py`（`ALLOWED_USER_IDS`）、`worker.py`（TTS／記憶／每日配額）、`whisper.py`（`WHISPER_MODEL`、`WHISPER_LANGUAGE`）、`opencode_client.py`（`<operator_persona>` 補充區）改為從 `RuntimeConfigManager` 即時讀取，移除過期的 import-time 靜態綁定。
-- [ ] **3.3** 在 `telegram-voice-bot/bot/observability.py` 與 `main.py` 加入每 5 秒發佈之心跳快照（`tvb:bot_heartbeat` / `bot-heartbeat.json`）與最多 50 筆經 `_redact()` 去敏的最近錯誤 ring buffer。
-- [ ] **3.4** 建立 `server/runtimeConfigStore.ts` 並更新 `server.ts`：強化 `POST /api/bot/config` 嚴格白名單驗證（明確拒絕所有 Secret 欄位、篩查 `CUSTOM_SYSTEM_PROMPT_APPENDIX` 防 Prompt Injection）、寫入同步匯流排（Redis + 原子檔），並新增 `GET /api/bot/runtime-status`。
-- [ ] **3.5** 更新 `src/components/BotLiveConsole.tsx` 與 `src/components/SystemResourcesPanel.tsx`：新增動態參數編輯欄位、顯示 Telegram Bot 即時連線狀態／套用版本號／去敏錯誤日誌面板。
-- [ ] **3.6** 更新 `docker-compose.yml` 掛載共享 `shared_config` Volume 並確認單一 `docker compose up` 可同時聯動 Web 與 Telegram Bot。
-- [ ] **3.7** 新增雙端整合與安全測試：`telegram-voice-bot/tests/test_runtime_config_hot_reload.py`（驗證 `< 1s` 熱重載、損毀設定 Fail-Closed、心跳去敏）與 Node `tests/unit/runtime-config.test.ts`（驗證嚴格白名單拒絕 Secret 欄位、防 Prompt Injection 與未授權拒絕）。
+- [x] **3.1** 建立 `telegram-voice-bot/bot/runtime_config.py`（`RuntimeConfigManager`）：支援 Redis `tvb:runtime_config` + Pub/Sub `tvb:config_reload` 訂閱，以及無 Redis 時 `runtime-config.json`（500ms `mtime` 輪詢）雙模式熱重載，損毀 payload 保持最後有效設定（Fail-Closed）（`完成日期：2026-12-29`）。
+- [x] **3.2** 將 `handlers.py`（`ALLOWED_USER_IDS`）、`worker.py`（TTS／記憶／每日配額）、`whisper.py`（`WHISPER_MODEL`、`WHISPER_LANGUAGE`）、`opencode_client.py`（`<operator_persona>` 補充區）改為從 `RuntimeConfigManager` 即時讀取，移除過期的 import-time 靜態綁定（`完成日期：2026-12-29`）。
+- [x] **3.3** 在 `telegram-voice-bot/bot/observability.py` 與 `main.py` 加入每 5 秒發佈之心跳快照（`tvb:bot_heartbeat` / `bot-heartbeat.json`）與最多 50 筆經 `_redact()` 去敏的最近錯誤 ring buffer（`完成日期：2026-12-29`）。
+- [x] **3.4** 建立 `server/runtimeConfigStore.ts` 並更新 `server.ts`：強化 `POST /api/bot/config` 嚴格白名單驗證（明確拒絕所有 Secret 欄位、篩查 `CUSTOM_SYSTEM_PROMPT_APPENDIX` 防 Prompt Injection）、寫入同步匯流排（Redis + 原子檔），並新增 `GET /api/bot/runtime-status`（`完成日期：2026-12-29`）。
+- [x] **3.5** 更新 `src/components/BotLiveConsole.tsx` 與 `src/components/SystemResourcesPanel.tsx`：新增動態參數編輯欄位、顯示 Telegram Bot 即時連線狀態／套用版本號／去敏錯誤日誌面板（`完成日期：2026-12-29`）。
+- [x] **3.6** 更新 `docker-compose.yml` 掛載共享 `shared_config` Volume 並確認單一 `docker compose up` 可同時聯動 Web 與 Telegram Bot（`完成日期：2026-12-29`）。
+- [x] **3.7** 新增雙端整合與安全測試：`telegram-voice-bot/tests/test_runtime_config_hot_reload.py`（驗證 `< 1s` 熱重載、損毀設定 Fail-Closed、心跳去敏）與 Node `tests/unit/runtime-config.test.ts`（驗證嚴格白名單拒絕 Secret 欄位、防 Prompt Injection 與未授權拒絕）（`完成日期：2026-12-29`）。
 
 ## Phase 4: Verification, Docs & Issue Closure
 - [ ] **4.1** 執行完整雙端測試與靜態分析：`pytest`、`ruff check`、`ruff format --check`、`mypy`、`npm run lint`、`npm run build`、`npm run test:guard`、`npm run test:unit`。

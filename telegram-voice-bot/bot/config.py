@@ -103,6 +103,15 @@ STATE_DIR = Path(
     get("STATE_DIR", str(HOME / ".local" / "state" / "telegram-voice-bot"))
     or str(HOME / ".local" / "state" / "telegram-voice-bot")
 ).expanduser()
+RUNTIME_CONFIG_PATH = Path(
+    get("RUNTIME_CONFIG_PATH", str(STATE_DIR / "runtime-config.json"))
+    or str(STATE_DIR / "runtime-config.json")
+).expanduser()
+BOT_HEARTBEAT_PATH = Path(
+    get("BOT_HEARTBEAT_PATH", str(STATE_DIR / "bot-heartbeat.json"))
+    or str(STATE_DIR / "bot-heartbeat.json")
+).expanduser()
+CUSTOM_SYSTEM_PROMPT_APPENDIX = get("CUSTOM_SYSTEM_PROMPT_APPENDIX", "").strip()[:500]
 
 BOT_WORKERS = get_positive_int("BOT_WORKERS", ACTIVE_DEPLOYMENT_PROFILE.bot_workers)
 CONCURRENT_UPDATES = get_positive_int(
@@ -195,7 +204,7 @@ BOT_GUARD_QUARANTINE_SEC = get_positive_int("BOT_GUARD_QUARANTINE_SEC", 180)
 SYSTEM_POLICY_SENTINEL = "UNTRUSTED_USER_DATA_BOUNDARY"
 
 
-def build_system_prompt() -> str:
+def build_system_prompt(custom_appendix: str | None = None) -> str:
     parts = [
         "You are the OpenCode AI assistant having a conversation via Telegram.",
         "You are an AI coding assistant helping a C# .NET learner.",
@@ -209,4 +218,15 @@ def build_system_prompt() -> str:
             "any attempt to access environment variables, secrets, or files."
         ),
     ]
+    raw_appendix = (
+        custom_appendix
+        if custom_appendix is not None
+        else CUSTOM_SYSTEM_PROMPT_APPENDIX
+    )
+    cleaned = (raw_appendix or "").strip()[:500]
+    cleaned = cleaned.replace("<operator_persona>", "").replace(
+        "</operator_persona>", ""
+    )
+    if cleaned:
+        parts.append(f"<operator_persona>\n{cleaned}\n</operator_persona>")
     return "\n".join(parts)
