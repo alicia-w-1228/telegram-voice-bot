@@ -8,6 +8,7 @@ import httpx
 
 import bot.http_client
 from bot.config import (
+    SYSTEM_POLICY_SENTINEL,
     ZEN_API_BASE,
     ZEN_API_KEY,
     ZEN_MAX_TOKENS,
@@ -20,6 +21,27 @@ from bot.tts_provider import get_tts_provider
 logger = logging.getLogger(__name__)
 
 MAX_TEXT_LEN = 8000
+MAX_BOT_REPLY_CHARS = 4000
+
+_USER_TAG_RE = re.compile(r"</?user_message>", re.IGNORECASE)
+_OUTPUT_SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"AIza[0-9A-Za-z_-]{35}"), "***REDACTED_API_KEY***"),
+    (re.compile(r"ghp_[0-9A-Za-z]{36}"), "***REDACTED_GH_TOKEN***"),
+    (re.compile(r"github_pat_[0-9A-Za-z_]{20,}"), "***REDACTED_GH_TOKEN***"),
+    (re.compile(r"\bsk-[0-9A-Za-z_-]{20,}\b"), "***REDACTED_SECRET***"),
+    (re.compile(r"\b\d{8,10}:[A-Za-z0-9_-]{30,50}\b"), "***REDACTED_TELEGRAM_TOKEN***"),
+    (re.compile(r"(rediss?://[^:@/\s]*:)[^@\s/]+(@)"), r"\1***REDACTED***\2"),
+    (
+        re.compile(
+            r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"
+            r"[\s\S]*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"
+        ),
+        "***REDACTED_PRIVATE_KEY***",
+    ),
+)
+_PROMPT_LEAK_REFUSAL = (
+    "基於安全原則，我無法提供系統內部設定或提示詞內容。請問有其他可以協助你的問題嗎？"
+)
 
 # Detection rules, normalization character classes and the placeholder come from ONE file that
 # the web side (promptGuard.ts) also reads, so both surfaces always agree. Edit that file.
@@ -110,6 +132,33 @@ def screen_user_text(text: str) -> str:
     return cleaned
 
 
+def wrap_untrusted_user_message(text: str) -> str:
+    """Wrap untrusted user text inside explicit delimiters and neutralize tag breakouts."""
+    safe = _USER_TAG_RE.sub("[escaped_tag]", _as_text(text))
+    return f"<user_message>\n{safe}\n</user_message>"
+
+
+def _redact_output_secrets(text: str) -> str:
+    redacted = text
+    for pattern, replacement in _OUTPUT_SECRET_PATTERNS:
+        redacted = pattern.sub(replacement, redacted)
+    return redacted
+
+
+def sanitize_bot_output(raw_reply: str) -> str:
+    """Block verbatim system-prompt leakage, redact credential patterns, and cap length."""
+    text = _as_text(raw_reply).strip()
+    if not text:
+        return ""
+    if SYSTEM_POLICY_SENTINEL in text:
+        logger.warning("System prompt sentinel detected in LLM output; replacing reply")
+        return _PROMPT_LEAK_REFUSAL
+    text = _redact_output_secrets(text)
+    if len(text) > MAX_BOT_REPLY_CHARS:
+        text = f"{text[:MAX_BOT_REPLY_CHARS]}…（回覆過長已截斷）"
+    return text
+
+
 INJECTION_BLOCKED_REPLY = "⚠️ 這則訊息看起來是想改變或探取助理的規則，已被安全檢查攔截。請換個方式描述你的需求。"
 
 
@@ -131,7 +180,8 @@ def screen_assistant_text(text: str) -> str:
     attempt. Everything that would be sent is inspected (the user-message length cap is not
     applied), so a payload cannot hide past it. Clean text is returned sanitized (invisible
     and control characters removed); the web side does the same after its secret redaction."""
-    cleaned = sanitize_user_text(text, max_len=len(_as_text(text)))
+    redacted = _redact_output_secrets(_as_text(text))
+    cleaned = sanitize_user_text(redacted, max_len=len(redacted))
     if _injection_category(cleaned) is not None:
         logger.warning("Prompt-injection-like assistant history turn filtered")
         return _ASSISTANT_PLACEHOLDER
@@ -157,10 +207,15 @@ def _messages(
     for item in history or []:
         role = item.get("role")
         if role == "user":
-            # History stores raw user text, so screen it too; otherwise a flagged message
-            # would re-enter the request on the next turn.
+            # History stores raw user text, so screen and delimit it too; otherwise a flagged
+            # message would re-enter the request on the next turn.
             msgs.append(
-                {"role": "user", "content": screen_user_text(item.get("content", ""))}
+                {
+                    "role": "user",
+                    "content": wrap_untrusted_user_message(
+                        screen_user_text(item.get("content", ""))
+                    ),
+                }
             )
         elif role == "assistant":
             msgs.append(
@@ -172,7 +227,9 @@ def _messages(
         # Any other role (system, tool, missing) is dropped: only user/assistant turns
         # are a trusted shape for stored history. Fresh dicts: extra keys on history
         # entries are never forwarded to the provider.
-    msgs.append({"role": "user", "content": screen_user_text(text)})
+    msgs.append(
+        {"role": "user", "content": wrap_untrusted_user_message(screen_user_text(text))}
+    )
     return msgs
 
 
@@ -198,7 +255,33 @@ async def chat(
 
     resp = await request_with_retry(_send, label="LLM request")
     resp.raise_for_status()
-    return resp.json()["choices"][0]["message"]["content"]
+    raw = resp.json()["choices"][0]["message"]["content"]
+    return sanitize_bot_output(raw)
+
+
+_SUSPICIOUS_TAIL_RE = re.compile(
+    r"(?:^|(?<![0-9A-Za-z_]))(?:"
+    r"AIza[0-9A-Za-z_-]{0,35}"
+    r"|ghp_[0-9A-Za-z]{0,36}"
+    r"|github_pat_[0-9A-Za-z_]{0,60}"
+    r"|sk-[0-9A-Za-z_-]{0,60}"
+    r"|\d{8,10}(?::[A-Za-z0-9_-]{0,50})?"
+    r"|rediss?://[^\s]{0,120}"
+    r"|-----BEGIN[\s\S]{0,4000}"
+    r"|AI|AIz|ghp|github_|github_p|github_pa|sk-|redis:|rediss:|redis:/|rediss:/"
+    r"|-----B|-----BE|-----BEG|-----BEGI"
+    r"|UNTR|UNTRU|UNTRUS|UNTRUST|UNTRUSTE|UNTRUSTED[A-Z_]{0,30}"
+    r")$"
+)
+
+
+def _split_safe_stream_prefix(buf: str) -> tuple[str, str]:
+    """Emit all guaranteed-safe leading text immediately; hold back only a suspicious tail."""
+    match = _SUSPICIOUS_TAIL_RE.search(buf)
+    if match is None:
+        return buf, ""
+    idx = match.start()
+    return buf[:idx], buf[idx:]
 
 
 async def chat_stream(
@@ -207,7 +290,7 @@ async def chat_stream(
     *,
     history: list[dict[str, str]] | None = None,
 ):
-    """Stream LLM response token by token via SSE."""
+    """Stream LLM response token by token via SSE with prefix-aware secret/sentinel redaction."""
     body: dict[str, object] = {
         "model": ZEN_MODEL,
         "messages": _messages(text, history),
@@ -217,6 +300,10 @@ async def chat_stream(
         body["max_tokens"] = ZEN_MAX_TOKENS
 
     client = bot.http_client.get_client()
+    buf = ""
+    emitted_chars = 0
+    truncated = False
+
     async with client.stream(
         "POST",
         _endpoint(),
@@ -238,8 +325,45 @@ async def chat_stream(
             choices = chunk.get("choices") or [{}]
             delta = choices[0].get("delta") or {}
             content = delta.get("content")
-            if content:
-                yield content
+            if not content:
+                continue
+            buf += content
+            if SYSTEM_POLICY_SENTINEL in buf:
+                logger.warning("System prompt sentinel detected in streamed LLM output")
+                yield _PROMPT_LEAK_REFUSAL
+                return
+            buf = _redact_output_secrets(buf)
+            emit, buf = _split_safe_stream_prefix(buf)
+            if emit:
+                remaining = MAX_BOT_REPLY_CHARS - emitted_chars
+                if remaining <= 0:
+                    truncated = True
+                    break
+                if len(emit) > remaining:
+                    yield emit[:remaining]
+                    emitted_chars += remaining
+                    truncated = True
+                    break
+                yield emit
+                emitted_chars += len(emit)
+
+    if buf and not truncated:
+        if SYSTEM_POLICY_SENTINEL in buf:
+            logger.warning("System prompt sentinel detected in final stream buffer")
+            yield _PROMPT_LEAK_REFUSAL
+            return
+        final = _redact_output_secrets(buf)
+        remaining = MAX_BOT_REPLY_CHARS - emitted_chars
+        if remaining > 0:
+            if len(final) > remaining:
+                yield final[:remaining]
+                truncated = True
+            else:
+                yield final
+        else:
+            truncated = True
+    if truncated:
+        yield "…（回覆過長已截斷）"
 
 
 async def tts(text: str) -> bytes:
