@@ -126,9 +126,9 @@ export function parseGitHubUrl(rawInput: string): ParsedGitHubUrl {
     };
   }
 
-  // Support owner/repo shorthand (no protocol, no domain)
-  const shorthandMatch = trimmed.match(/^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/);
-  if (shorthandMatch && !trimmed.includes('github.com')) {
+  // Support owner/repo shorthand (no protocol, no domain; GitHub owner names never contain dots)
+  const shorthandMatch = trimmed.match(/^([A-Za-z0-9-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/);
+  if (shorthandMatch) {
     const owner = shorthandMatch[1];
     const repo = shorthandMatch[2];
     return {
