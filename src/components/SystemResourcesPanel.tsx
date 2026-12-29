@@ -38,6 +38,29 @@ import {
   YAxis,
 } from 'recharts';
 import { copyToClipboard } from '../utils/clipboard';
+import { botGuardFetch } from '../services/botGuardClient';
+
+interface RedactedErrorEvent {
+  timestamp: string;
+  level: string;
+  logger: string;
+  message: string;
+  req_id: string;
+}
+
+interface TelegramBotRuntimeStatus {
+  telegramBotConnected: boolean;
+  lastSeenAt: string | null;
+  ageSec: number | null;
+  configVersion: number;
+  runtimeConfigVersion: number;
+  queueDepth: number;
+  queueMaxsize: number;
+  activeWorkers: number;
+  uptimeSeconds: number;
+  source: 'redis' | 'file' | 'none';
+  recentErrors: RedactedErrorEvent[];
+}
 
 interface HistogramBucket {
   le: number;
@@ -465,6 +488,7 @@ export function SystemResourcesPanel({ onOpenWebBot }: SystemResourcesPanelProps
   const [supplyChainError, setSupplyChainError] = useState<string | null>(null);
   const [updatingChecklistId, setUpdatingChecklistId] = useState<string | null>(null);
 
+  const [botRuntimeStatus, setBotRuntimeStatus] = useState<TelegramBotRuntimeStatus | null>(null);
   const inFlightRef = useRef(false);
   const settingsSectionRef = useRef<HTMLElement | null>(null);
   const healthSectionRef = useRef<HTMLElement | null>(null);
@@ -539,6 +563,15 @@ export function SystemResourcesPanel({ onOpenWebBot }: SystemResourcesPanelProps
       const data = (await res.json()) as LiveObservabilitySnapshot;
       pushSample(data);
       setError(null);
+      try {
+        const rtRes = await botGuardFetch('/api/bot/runtime-status', { cache: 'no-store' });
+        if (rtRes.ok) {
+          const rtData = (await rtRes.json()) as TelegramBotRuntimeStatus & { ok?: boolean };
+          setBotRuntimeStatus(rtData);
+        }
+      } catch {
+        // Keep last known Telegram Bot runtime status if endpoint is temporarily unavailable
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : '無法連線至 /api/observability/live');
     } finally {
@@ -2781,6 +2814,105 @@ export function SystemResourcesPanel({ onOpenWebBot }: SystemResourcesPanelProps
                     </li>
                   ))}
                 </ul>
+              </div>
+            )}
+          </section>
+
+          {/* Telegram Bot Live Heartbeat & Redacted Error Ring Buffer (Issue #22) */}
+          <section
+            aria-label="Telegram Bot 即時連線與去敏錯誤日誌"
+            className="bg-white border border-slate-200 rounded-xl overflow-hidden"
+          >
+            <div className="px-5 sm:px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <h2 className="font-display text-lg font-semibold text-slate-900">
+                    Telegram Bot 即時心跳與去敏錯誤日誌（Issue #22）
+                  </h2>
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono border ${
+                      botRuntimeStatus?.telegramBotConnected
+                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                        : 'bg-slate-100 text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        botRuntimeStatus?.telegramBotConnected ? 'bg-emerald-500' : 'bg-slate-400'
+                      }`}
+                    />
+                    {botRuntimeStatus?.telegramBotConnected ? '線上同步中' : '離線 / 未啟動'}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs sm:text-sm text-slate-600">
+                  每 5 秒從共享匯流排讀取 Python Telegram Bot 心跳與最近 50 筆經密鑰脫敏的錯誤事件；Web Bot 不受離線影響。
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-slate-600">
+                <span className="px-2.5 py-1 rounded-md bg-slate-50 border border-slate-200">
+                  Bot 套用版本 v{botRuntimeStatus?.configVersion ?? 0}
+                </span>
+                <span className="px-2.5 py-1 rounded-md bg-slate-50 border border-slate-200">
+                  佇列 {botRuntimeStatus?.queueDepth ?? 0}/{botRuntimeStatus?.queueMaxsize ?? 0}
+                </span>
+                <span className="px-2.5 py-1 rounded-md bg-slate-50 border border-slate-200">
+                  Worker {botRuntimeStatus?.activeWorkers ?? 0}
+                </span>
+                {botRuntimeStatus?.lastSeenAt && (
+                  <span className="px-2.5 py-1 rounded-md bg-slate-50 border border-slate-200">
+                    最後心跳 {formatClock(botRuntimeStatus.lastSeenAt)}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {!botRuntimeStatus || botRuntimeStatus.recentErrors.length === 0 ? (
+              <div className="px-6 py-8 text-center text-xs sm:text-sm text-slate-500">
+                {botRuntimeStatus?.telegramBotConnected
+                  ? 'Telegram Bot 運作正常，目前無錯誤事件紀錄。'
+                  : '尚未收到 Telegram Bot 心跳（僅在啟動 telegram-voice-bot Worker 時會每 5 秒上報）。'}
+              </div>
+            ) : (
+              <div className="overflow-x-auto max-h-72 overflow-y-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50/80 text-slate-500">
+                      <th className="py-2 pl-6 pr-3">時間</th>
+                      <th className="py-2 px-3">等級</th>
+                      <th className="py-2 px-3">模組</th>
+                      <th className="py-2 pl-3 pr-6">去敏訊息</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {botRuntimeStatus.recentErrors
+                      .slice()
+                      .reverse()
+                      .map((ev, idx) => (
+                        <tr key={`${ev.timestamp}-${idx}`} className="hover:bg-slate-50/70">
+                          <td className="py-2 pl-6 pr-3 font-mono text-slate-500 whitespace-nowrap">
+                            {formatClock(ev.timestamp)}
+                          </td>
+                          <td className="py-2 px-3 font-mono whitespace-nowrap">
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                ev.level === 'ERROR' || ev.level === 'CRITICAL'
+                                  ? 'bg-red-50 text-red-700'
+                                  : 'bg-amber-50 text-amber-800'
+                              }`}
+                            >
+                              {ev.level}
+                            </span>
+                          </td>
+                          <td className="py-2 px-3 font-mono text-slate-600 whitespace-nowrap">
+                            {ev.logger}
+                          </td>
+                          <td className="py-2 pl-3 pr-6 font-mono text-slate-800 break-all">
+                            {ev.message}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
               </div>
             )}
           </section>

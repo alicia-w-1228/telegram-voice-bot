@@ -32,6 +32,7 @@ from bot import handlers
 from bot.config import (
     ACTIVE_DEPLOYMENT_PROFILE,
     ALLOWED_USER_IDS,
+    BOT_HEARTBEAT_PATH,
     BOT_QUEUE_MAXSIZE,
     BOT_WORKERS,
     CONCURRENT_UPDATES,
@@ -57,11 +58,15 @@ from bot.http_client import close_client
 from bot.logging_context import RequestIdFilter
 from bot.multi_bot import MultiBotManager, load_bot_registry
 from bot.observability import (
+    BotHeartbeatPublisher,
+    ErrorRingBufferHandler,
     JsonTokenRedactingFormatter,
     ObservabilityServer,
+    RedactedErrorRingBuffer,
     configure_otel_tracing,
 )
 from bot.redis_client import close_redis
+from bot.runtime_config import get_runtime_config_manager
 from bot.worker import WorkerPool
 
 LOG_FORMAT = "%(asctime)s [%(levelname)s] %(name)s: [req=%(req_id)s] %(message)s"
@@ -125,9 +130,13 @@ if CONFIG_LOG_FORMAT == "text":
 else:
     _handler.setFormatter(JsonTokenRedactingFormatter(_secrets))
 
+_error_ring_buffer = RedactedErrorRingBuffer(_secrets)
+_error_ring_handler = ErrorRingBufferHandler(_error_ring_buffer)
+_error_ring_handler.addFilter(_req_id_filter)
+
 _root = logging.getLogger()
 _root.setLevel(logging.INFO)
-_root.handlers = [_handler]
+_root.handlers = [_handler, _error_ring_handler]
 
 logger = logging.getLogger(__name__)
 
@@ -203,6 +212,7 @@ def _release_lock() -> None:
 
 NUM_WORKERS = BOT_WORKERS
 _observability_server: ObservabilityServer | None = None
+_heartbeat_publisher: BotHeartbeatPublisher | None = None
 
 
 def check_readiness() -> tuple[bool, dict[str, Any]]:
@@ -214,15 +224,36 @@ def check_readiness() -> tuple[bool, dict[str, Any]]:
     return pool_ready, {"worker_pool": details}
 
 
+def _heartbeat_status_snapshot() -> dict[str, Any]:
+    pool = handlers.worker_pool
+    details = pool.is_ready()[1] if pool is not None else {}
+    return {
+        "configVersion": get_runtime_config_manager().snapshot.version,
+        "queueDepth": int(details.get("queue_depth", 0)),
+        "queueMaxsize": int(details.get("queue_maxsize", BOT_QUEUE_MAXSIZE)),
+        "activeWorkers": int(details.get("alive_workers", 0)),
+    }
+
+
 async def post_init(application: Application) -> None:
-    global _observability_server
+    global _observability_server, _heartbeat_publisher
     configure_otel_tracing(OTEL_SERVICE_NAME, OTEL_ENABLED)
     cleaned = _cleanup_stale_tmp_files()
     if cleaned:
         logger.info("Cleaned %d stale temp item(s) in %s", cleaned, TMP_DIR)
+    await get_runtime_config_manager().start()
     pool = WorkerPool(num_workers=NUM_WORKERS, max_queue_size=BOT_QUEUE_MAXSIZE)
     await pool.start()
     handlers.worker_pool = pool
+    _heartbeat_publisher = BotHeartbeatPublisher(
+        heartbeat_path=BOT_HEARTBEAT_PATH,
+        status_provider=_heartbeat_status_snapshot,
+        error_ring=_error_ring_buffer,
+        redis_url=REDIS_URL,
+        interval_sec=5.0,
+        ttl_sec=20,
+    )
+    await _heartbeat_publisher.start()
     if METRICS_PORT > 0:
         _observability_server = ObservabilityServer(
             host=METRICS_HOST,
@@ -240,7 +271,11 @@ async def post_init(application: Application) -> None:
 
 
 async def post_stop(application: Application) -> None:
-    global _observability_server
+    global _observability_server, _heartbeat_publisher
+    if _heartbeat_publisher is not None:
+        await _heartbeat_publisher.stop()
+        _heartbeat_publisher = None
+    await get_runtime_config_manager().stop()
     if _observability_server is not None:
         await _observability_server.stop()
         _observability_server = None

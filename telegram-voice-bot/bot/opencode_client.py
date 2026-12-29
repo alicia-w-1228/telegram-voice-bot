@@ -16,6 +16,7 @@ from bot.config import (
     build_system_prompt,
 )
 from bot.retry import request_with_retry
+from bot.runtime_config import get_runtime_config_manager
 from bot.tts_provider import synthesize_with_fallback
 
 logger = logging.getLogger(__name__)
@@ -199,11 +200,28 @@ def _headers() -> dict[str, str]:
     return headers
 
 
+def _safe_operator_appendix() -> str | None:
+    mgr = get_runtime_config_manager()
+    if not mgr.has_override:
+        return None
+    raw = sanitize_user_text(mgr.snapshot.custom_system_prompt_appendix, max_len=500)
+    if not raw:
+        return ""
+    if _injection_category(raw) is not None:
+        logger.warning(
+            "Blocked suspicious custom_system_prompt_appendix at LLM boundary"
+        )
+        return ""
+    return raw
+
+
 def _messages(
     text: str,
     history: list[dict[str, str]] | None = None,
 ) -> list[dict[str, str]]:
-    msgs: list[dict[str, str]] = [{"role": "system", "content": build_system_prompt()}]
+    msgs: list[dict[str, str]] = [
+        {"role": "system", "content": build_system_prompt(_safe_operator_appendix())}
+    ]
     for item in history or []:
         role = item.get("role")
         if role == "user":
@@ -368,4 +386,16 @@ async def chat_stream(
 
 async def tts(text: str) -> bytes:
     """Synthesize speech via the configured TTSProvider with optional fallback."""
+    mgr = get_runtime_config_manager()
+    if mgr.has_override:
+        snap = mgr.snapshot
+        return await synthesize_with_fallback(
+            text,
+            provider_name=snap.tts_provider,
+            voice=snap.tts_voice,
+            fallback_provider=snap.tts_fallback_provider,
+            api_base=snap.tts_api_base,
+            model=snap.tts_model,
+            piper_model_path=snap.piper_model_path,
+        )
     return await synthesize_with_fallback(text)

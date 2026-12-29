@@ -417,9 +417,21 @@ class WorkerPool:
                     max(0.0, time.monotonic() - wait_started)
                 )
 
+    def _apply_runtime_config(self, snap: Any) -> None:
+        self._memory.configure(
+            max_turns=snap.conversation_max_turns,
+            ttl_sec=float(snap.conversation_ttl_sec),
+        )
+
     async def start(self) -> None:
+        from bot.runtime_config import get_runtime_config_manager
+
         self._running = True
         self._accepting = True
+        mgr = get_runtime_config_manager()
+        if mgr.has_override:
+            self._apply_runtime_config(mgr.snapshot)
+        mgr.add_listener(self._apply_runtime_config)
         metrics.queue_depth.set(self._queue.qsize())
         self._workers = [
             asyncio.create_task(self._run(i), name=f"worker-{i}")
@@ -432,8 +444,11 @@ class WorkerPool:
         )
 
     async def stop(self, drain_timeout: float = 0.0) -> None:
+        from bot.runtime_config import get_runtime_config_manager
+
         # Stop accepting new items first while workers stay alive to drain queued items.
         self._accepting = False
+        get_runtime_config_manager().remove_listener(self._apply_runtime_config)
         if drain_timeout > 0 and self._workers:
             try:
                 await asyncio.wait_for(self._queue.join(), timeout=drain_timeout)

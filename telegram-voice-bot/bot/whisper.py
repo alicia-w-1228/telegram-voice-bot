@@ -14,6 +14,7 @@ from bot.config import (
     WHISPER_URL,
 )
 from bot.retry import request_with_retry
+from bot.runtime_config import get_runtime_config_manager
 
 logger = logging.getLogger(__name__)
 
@@ -67,9 +68,12 @@ def _endpoint() -> tuple[str, dict[str, str]]:
 
 async def _transcribe_chunk(chunk: bytes | BinaryIO) -> str:
     url, headers = _endpoint()
-    data = {"model": WHISPER_MODEL, "response_format": "json"}
-    if WHISPER_LANGUAGE:
-        data["language"] = WHISPER_LANGUAGE
+    mgr = get_runtime_config_manager()
+    model = mgr.snapshot.whisper_model if mgr.has_override else WHISPER_MODEL
+    language = mgr.snapshot.whisper_language if mgr.has_override else WHISPER_LANGUAGE
+    data = {"model": model, "response_format": "json"}
+    if language:
+        data["language"] = language
 
     async def _send() -> httpx.Response:
         # File handles are consumed by the first upload; rewind so a retry

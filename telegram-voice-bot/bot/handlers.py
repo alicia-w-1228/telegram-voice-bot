@@ -12,6 +12,7 @@ from bot.config import ALLOWED_USER_IDS, MAX_VOICE_BYTES
 from bot.logging_context import req_id_var
 from bot.observability import start_span
 from bot.redis_client import check_daily_quota, refund_daily_quota
+from bot.runtime_config import get_runtime_config_manager
 from bot.worker import Task, WorkerPool
 
 logger = logging.getLogger(__name__)
@@ -22,6 +23,9 @@ worker_pool: WorkerPool | None = None
 
 # Default-deny: an empty allowlist means nobody is allowed.
 def _is_allowed(user_id: int) -> bool:
+    mgr = get_runtime_config_manager()
+    if mgr.has_override:
+        return user_id in mgr.snapshot.allowed_user_ids
     return user_id in ALLOWED_USER_IDS
 
 
@@ -135,20 +139,39 @@ class _BotContext:
             pool.clear_memory(chat_id)
 
     async def check_quota(self, user_id: int) -> bool:
+        mgr = get_runtime_config_manager()
         if not self.bound:
+            if mgr.has_override:
+                return await check_daily_quota(
+                    user_id, limit=mgr.snapshot.daily_request_limit
+                )
             return await check_daily_quota(user_id)
         if self.daily_limit is not None:
             return await check_daily_quota(
                 user_id, limit=self.daily_limit, bot_id=self.bot_id
             )
+        if mgr.has_override:
+            return await check_daily_quota(
+                user_id, limit=mgr.snapshot.daily_request_limit, bot_id=self.bot_id
+            )
         return await check_daily_quota(user_id, bot_id=self.bot_id)
 
     async def refund_quota(self, user_id: int) -> None:
+        mgr = get_runtime_config_manager()
         if not self.bound:
+            if mgr.has_override:
+                await refund_daily_quota(
+                    user_id, limit=mgr.snapshot.daily_request_limit
+                )
+                return
             await refund_daily_quota(user_id)
         elif self.daily_limit is not None:
             await refund_daily_quota(
                 user_id, limit=self.daily_limit, bot_id=self.bot_id
+            )
+        elif mgr.has_override:
+            await refund_daily_quota(
+                user_id, limit=mgr.snapshot.daily_request_limit, bot_id=self.bot_id
             )
         else:
             await refund_daily_quota(user_id, bot_id=self.bot_id)

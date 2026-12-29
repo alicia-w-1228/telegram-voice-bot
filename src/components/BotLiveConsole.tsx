@@ -55,14 +55,18 @@ interface BotConfig {
   TTS_API_BASE?: string;
   PIPER_MODEL_PATH?: string;
   TTS_FALLBACK_PROVIDER?: string;
+  WHISPER_MODEL?: string;
+  WHISPER_LANGUAGE?: string;
   BOT_WORKERS: number;
   CONCURRENT_UPDATES: number;
   BOT_QUEUE_MAXSIZE: number;
   CONVERSATION_MAX_TURNS: number;
+  CONVERSATION_TTL_SEC?: number;
   DAILY_REQUEST_LIMIT: number;
   TTS_TIMEOUT_SEC: number;
   FFMPEG_TIMEOUT_SEC: number;
   ZEN_MAX_TOKENS: number;
+  CUSTOM_SYSTEM_PROMPT_APPENDIX?: string;
 }
 
 interface TtsProviderReadiness {
@@ -1684,12 +1688,21 @@ export function BotLiveConsole() {
         headers: { 'Content-Type': 'application/json', ...buildBotGuardHeaders() },
         body: JSON.stringify({ ...configForm, _hp: honeypotValue }),
       });
-      const data = (await res.json()) as { ok?: boolean; config?: BotConfig; error?: string };
+      const data = (await res.json()) as {
+        ok?: boolean;
+        config?: BotConfig;
+        runtimeConfigVersion?: number;
+        syncChannels?: string[];
+        error?: string;
+      };
       if (!res.ok || !data.config) {
-        throw new Error(data.error || `HTTP ${res.status}`);
+        throw new Error(data.error ?? `HTTP ${res.status}`);
       }
       setConfigForm(data.config);
-      setConfigSavedNotice('設定已零停機熱更新，下一則訊息立即生效。');
+      const versionTag = data.runtimeConfigVersion
+        ? `（版本 v${data.runtimeConfigVersion}，通道：${(data.syncChannels ?? ['file']).join(' + ')}）`
+        : '';
+      setConfigSavedNotice(`設定已零停機熱更新${versionTag}，1 秒內同步至 Telegram Bot。`);
       void fetchStatus();
     } catch (err) {
       setStatusError(err instanceof Error ? err.message : 'Failed to update runtime config.');
@@ -3019,6 +3032,74 @@ export function BotLiveConsole() {
 
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
+                    WHISPER_MODEL (#22)
+                  </label>
+                  <input
+                    type="text"
+                    value={configForm.WHISPER_MODEL ?? 'whisper-large-v3-turbo'}
+                    onChange={(e) =>
+                      setConfigForm({ ...configForm, WHISPER_MODEL: e.target.value })
+                    }
+                    placeholder="whisper-large-v3-turbo"
+                    className="w-full h-9 px-3 text-xs font-mono bg-slate-50 border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:bg-white focus:border-blue-600"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    WHISPER_LANGUAGE (ISO-639-1)
+                  </label>
+                  <input
+                    type="text"
+                    value={configForm.WHISPER_LANGUAGE ?? 'zh'}
+                    onChange={(e) =>
+                      setConfigForm({ ...configForm, WHISPER_LANGUAGE: e.target.value })
+                    }
+                    placeholder="zh（留空自動偵測）"
+                    className="w-full h-9 px-3 text-xs font-mono bg-slate-50 border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:bg-white focus:border-blue-600"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    CONVERSATION_TTL_SEC (#26)
+                  </label>
+                  <input
+                    type="number"
+                    min={60}
+                    max={86400}
+                    value={configForm.CONVERSATION_TTL_SEC ?? 3600}
+                    onChange={(e) =>
+                      setConfigForm({
+                        ...configForm,
+                        CONVERSATION_TTL_SEC: Number(e.target.value),
+                      })
+                    }
+                    className="w-full h-9 px-3 text-xs font-mono tabular-nums bg-slate-50 border border-slate-300 rounded-md text-slate-900"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    DAILY_REQUEST_LIMIT (#22)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={10000}
+                    value={configForm.DAILY_REQUEST_LIMIT}
+                    onChange={(e) =>
+                      setConfigForm({
+                        ...configForm,
+                        DAILY_REQUEST_LIMIT: Number(e.target.value),
+                      })
+                    }
+                    className="w-full h-9 px-3 text-xs font-mono tabular-nums bg-slate-50 border border-slate-300 rounded-md text-slate-900"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
                     TTS_TIMEOUT_SEC
                   </label>
                   <input
@@ -3052,6 +3133,25 @@ export function BotLiveConsole() {
                       })
                     }
                     className="w-full h-9 px-3 text-xs font-mono tabular-nums bg-slate-50 border border-slate-300 rounded-md text-slate-900"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    CUSTOM_SYSTEM_PROMPT_APPENDIX (選配角色補充 · 最多 500 字，置於安全規則之後)
+                  </label>
+                  <textarea
+                    rows={2}
+                    maxLength={500}
+                    value={configForm.CUSTOM_SYSTEM_PROMPT_APPENDIX ?? ''}
+                    onChange={(e) =>
+                      setConfigForm({
+                        ...configForm,
+                        CUSTOM_SYSTEM_PROMPT_APPENDIX: e.target.value,
+                      })
+                    }
+                    placeholder="例如：請用親切口語的台灣繁體中文回答，並優先給出簡短範例。"
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:bg-white focus:border-blue-600"
                   />
                 </div>
               </div>

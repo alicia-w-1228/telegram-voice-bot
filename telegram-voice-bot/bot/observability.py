@@ -662,3 +662,225 @@ class ObservabilityServer:
                 await self._serve_request(reader, writer)
         else:
             await self._serve_request(reader, writer)
+
+
+# ---------------------------------------------------------------------------
+# Redacted Error Ring Buffer & 5-Second Bot Heartbeat Publisher (Issue #22)
+# ---------------------------------------------------------------------------
+
+REDIS_BOT_HEARTBEAT_KEY = "tvb:bot_heartbeat"
+MAX_ERROR_RING_ENTRIES = 50
+MAX_ERROR_MESSAGE_CHARS = 300
+
+_EXTRA_SECRET_PATTERNS: tuple[tuple[str, str], ...] = (
+    (r"AIza[0-9A-Za-z_-]{35}", "***REDACTED***"),
+    (r"ghp_[0-9A-Za-z]{36}", "***REDACTED***"),
+    (r"github_pat_[0-9A-Za-z_]{20,}", "***REDACTED***"),
+    (r"\bsk-[0-9A-Za-z_-]{20,}\b", "***REDACTED***"),
+    (r"\b\d{8,10}:[A-Za-z0-9_-]{30,50}\b", "***REDACTED***"),
+    (r"(rediss?://[^:@/\s]*:)[^@\s/]+(@)", r"\1***REDACTED***\2"),
+)
+
+
+class RedactedErrorRingBuffer:
+    """Thread-safe bounded ring buffer storing up to 50 secret-redacted warning/error events."""
+
+    def __init__(
+        self,
+        tokens: list[str] | None = None,
+        *,
+        maxlen: int = MAX_ERROR_RING_ENTRIES,
+    ) -> None:
+        import re
+
+        self._formatter = JsonTokenRedactingFormatter(tokens or [])
+        self._patterns = [
+            (re.compile(pat), repl) for pat, repl in _EXTRA_SECRET_PATTERNS
+        ]
+        self._lock = threading.Lock()
+        self._entries: deque[dict[str, str]] = deque(maxlen=max(1, maxlen))
+
+    def redact_text(self, text: str) -> str:
+        redacted = self._formatter._redact(text)
+        for pattern, replacement in self._patterns:
+            redacted = pattern.sub(replacement, redacted)
+        if len(redacted) > MAX_ERROR_MESSAGE_CHARS:
+            return redacted[:MAX_ERROR_MESSAGE_CHARS] + "…"
+        return redacted
+
+    def record(
+        self,
+        *,
+        level: str,
+        logger_name: str,
+        message: str,
+        req_id: str | None = None,
+        timestamp: str | None = None,
+    ) -> dict[str, str]:
+        entry = {
+            "timestamp": timestamp or datetime.now(tz=UTC).isoformat(),
+            "level": str(level or "ERROR").upper(),
+            "logger": str(logger_name or "bot")[:80],
+            "message": self.redact_text(str(message or "")),
+            "req_id": str(req_id if req_id is not None else req_id_var.get())[:64],
+        }
+        with self._lock:
+            self._entries.append(entry)
+        return entry
+
+    def snapshot(self) -> list[dict[str, str]]:
+        with self._lock:
+            return list(self._entries)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._entries.clear()
+
+
+class ErrorRingBufferHandler(logging.Handler):
+    """Logging handler that mirrors WARNING+ records into a RedactedErrorRingBuffer."""
+
+    def __init__(
+        self,
+        ring_buffer: RedactedErrorRingBuffer,
+        *,
+        level: int = logging.WARNING,
+    ) -> None:
+        super().__init__(level=level)
+        self._ring = ring_buffer
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            msg = record.getMessage()
+            if record.exc_info and record.exc_info[1] is not None:
+                exc_type = type(record.exc_info[1]).__name__
+                msg = f"{msg} ({exc_type}: {record.exc_info[1]})"
+            self._ring.record(
+                level=record.levelname,
+                logger_name=record.name,
+                message=msg,
+                req_id=getattr(record, "req_id", req_id_var.get()),
+                timestamp=datetime.fromtimestamp(record.created, tz=UTC).isoformat(),
+            )
+        except Exception:  # noqa: BLE001
+            self.handleError(record)
+
+
+class BotHeartbeatPublisher:
+    """Publishes a lightweight Telegram Bot heartbeat every 5s to atomic JSON + optional Redis."""
+
+    def __init__(
+        self,
+        *,
+        heartbeat_path: Any,
+        status_provider: Callable[[], dict[str, Any]],
+        error_ring: RedactedErrorRingBuffer,
+        redis_url: str = "",
+        interval_sec: float = 5.0,
+        ttl_sec: int = 20,
+    ) -> None:
+        from pathlib import Path
+
+        self._heartbeat_path = Path(heartbeat_path)
+        self._status_provider = status_provider
+        self._error_ring = error_ring
+        self._redis_url = (redis_url or "").strip()
+        self._interval_sec = max(0.2, float(interval_sec))
+        self._ttl_sec = max(5, int(ttl_sec))
+        self._started_at = time.monotonic()
+        self._task: asyncio.Task[Any] | None = None
+        self._running = False
+
+    def build_snapshot(self) -> dict[str, Any]:
+        import os
+
+        extra = self._status_provider() or {}
+        return {
+            "status": "online",
+            "pid": os.getpid(),
+            "updatedAt": datetime.now(tz=UTC).isoformat(),
+            "uptimeSeconds": round(time.monotonic() - self._started_at, 1),
+            "configVersion": int(extra.get("configVersion", 0)),
+            "queueDepth": int(extra.get("queueDepth", 0)),
+            "queueMaxsize": int(extra.get("queueMaxsize", 0)),
+            "activeWorkers": int(extra.get("activeWorkers", 0)),
+            "recentErrors": self._error_ring.snapshot(),
+        }
+
+    def _write_file_atomic(self, payload_json: str) -> None:
+        import os
+
+        self._heartbeat_path.parent.mkdir(parents=True, exist_ok=True)
+        nonce = secrets.token_hex(4)
+        tmp_path = self._heartbeat_path.with_name(
+            f".{self._heartbeat_path.name}.{os.getpid()}.{nonce}.tmp"
+        )
+        try:
+            fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(payload_json)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp_path, self._heartbeat_path)
+        except Exception:
+            tmp_path.unlink(missing_ok=True)
+            raise
+
+    async def publish_once(self, redis_client: Any = None) -> dict[str, Any]:
+        snap = self.build_snapshot()
+        serialized = json.dumps(snap, ensure_ascii=False)
+        try:
+            await asyncio.to_thread(self._write_file_atomic, serialized)
+        except OSError as exc:
+            logger.debug("Heartbeat file write failed: %s", exc)
+
+        if redis_client is not None:
+            try:
+                await redis_client.set(
+                    REDIS_BOT_HEARTBEAT_KEY, serialized, ex=self._ttl_sec
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Heartbeat Redis write failed: %s", type(exc).__name__)
+        return snap
+
+    async def _loop(self) -> None:
+        redis_client: Any = None
+        if self._redis_url:
+            try:
+                from redis.asyncio import Redis
+
+                redis_client = Redis.from_url(
+                    self._redis_url,
+                    decode_responses=True,
+                    socket_connect_timeout=1.0,
+                    socket_timeout=1.0,
+                )
+            except Exception:  # noqa: BLE001
+                redis_client = None
+        try:
+            while self._running:
+                await self.publish_once(redis_client=redis_client)
+                await asyncio.sleep(self._interval_sec)
+        finally:
+            if redis_client is not None:
+                import contextlib
+
+                with contextlib.suppress(Exception):
+                    await redis_client.aclose()
+
+    async def start(self) -> None:
+        if self._running:
+            return
+        self._running = True
+        self._started_at = time.monotonic()
+        self._task = asyncio.create_task(self._loop(), name="bot-heartbeat")
+
+    async def stop(self) -> None:
+        self._running = False
+        if self._task is not None:
+            self._task.cancel()
+            try:
+                await self._task
+            except asyncio.CancelledError:
+                pass
+            self._task = None

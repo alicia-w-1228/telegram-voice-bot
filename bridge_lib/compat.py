@@ -191,14 +191,19 @@ DEFAULT_CONFIG: dict[str, str | int] = {
     "PIPER_MODEL_PATH": os.environ.get("PIPER_MODEL_PATH", "").strip(),
     "TTS_FALLBACK_PROVIDER": os.environ.get("TTS_FALLBACK_PROVIDER", "edge").strip()
     or "edge",
+    "WHISPER_MODEL": os.environ.get("WHISPER_MODEL", "whisper-large-v3-turbo").strip()
+    or "whisper-large-v3-turbo",
+    "WHISPER_LANGUAGE": os.environ.get("WHISPER_LANGUAGE", "zh").strip(),
     "BOT_WORKERS": ACTIVE_PROFILE.bot_workers,
     "CONCURRENT_UPDATES": ACTIVE_PROFILE.concurrent_updates,
     "BOT_QUEUE_MAXSIZE": ACTIVE_PROFILE.bot_queue_maxsize,
     "CONVERSATION_MAX_TURNS": MAX_DAILY_ROUND_TRIPS,
+    "CONVERSATION_TTL_SEC": 3600,
     "DAILY_REQUEST_LIMIT": 50,
     "TTS_TIMEOUT_SEC": 15,
     "FFMPEG_TIMEOUT_SEC": 30,
     "ZEN_MAX_TOKENS": 1024,
+    "CUSTOM_SYSTEM_PROMPT_APPENDIX": "",
 }
 
 DEFAULT_BOT_ENTRY: dict[str, str | int | bool] = {
