@@ -12,6 +12,7 @@ import {
   DEFAULT_GEMINI_LIVE_MODEL,
   extractTicketFromProtocols,
   GeminiLiveVoiceManager,
+  isSameOriginUpgrade,
   LIVE_WS_PATH,
   LIVE_WS_SUBPROTOCOL,
   normalizeLiveVoiceName,
@@ -186,6 +187,75 @@ describe('Gemini Live proxy protocol & ticket security', () => {
     assert.ok(rec);
     assert.equal(rec.voiceName, 'Kore');
     assert.equal(manager.consumeTicket(issued2.ticket, '127.0.0.1'), null);
+  });
+
+  it('validates WebSocket Origin for direct, APP_URL, AI Studio sibling, and TRUST_PROXY X-Forwarded-Host while rejecting cross-origin CSWSH (Issue #138)', () => {
+    const req = (headers: Record<string, string>) =>
+      ({ headers }) as unknown as http.IncomingMessage;
+
+    // 1. Direct same-origin passes
+    assert.equal(
+      isSameOriginUpgrade(req({ origin: 'http://localhost:3000', host: 'localhost:3000' }), {}),
+      true
+    );
+
+    // 2. Behind reverse proxy (Host rewritten to localhost:3000) passes when Origin matches APP_URL
+    assert.equal(
+      isSameOriginUpgrade(
+        req({ origin: 'https://ais-dev-abc123.run.app', host: 'localhost:3000' }),
+        { APP_URL: 'https://ais-dev-abc123.run.app' }
+      ),
+      true
+    );
+
+    // 2b. AI Studio matched dev/pre sibling passes, while unrelated *.run.app is rejected
+    assert.equal(
+      isSameOriginUpgrade(
+        req({ origin: 'https://ais-pre-abc123.run.app', host: 'localhost:3000' }),
+        { APP_URL: 'https://ais-dev-abc123.run.app' }
+      ),
+      true
+    );
+    assert.equal(
+      isSameOriginUpgrade(
+        req({ origin: 'https://evil-other.run.app', host: 'localhost:3000' }),
+        { APP_URL: 'https://ais-dev-abc123.run.app' }
+      ),
+      false
+    );
+
+    // 3. TRUST_PROXY=1 honors X-Forwarded-Host; TRUST_PROXY=0 ignores spoofed X-Forwarded-Host
+    assert.equal(
+      isSameOriginUpgrade(
+        req({
+          origin: 'https://voice.example.com',
+          host: '127.0.0.1:3000',
+          'x-forwarded-host': 'voice.example.com, internal.local',
+        }),
+        { TRUST_PROXY: '1' }
+      ),
+      true
+    );
+    assert.equal(
+      isSameOriginUpgrade(
+        req({
+          origin: 'https://voice.example.com',
+          host: '127.0.0.1:3000',
+          'x-forwarded-host': 'voice.example.com',
+        }),
+        { TRUST_PROXY: '0' }
+      ),
+      false
+    );
+
+    // 4. Unknown cross-site origin always rejected
+    assert.equal(
+      isSameOriginUpgrade(
+        req({ origin: 'https://evil.example', host: 'localhost:3000' }),
+        { APP_URL: 'https://voice.example.com', TRUST_PROXY: '1' }
+      ),
+      false
+    );
   });
 
   it('bridges browser WebSocket <-> upstream Gemini Live over loopback', async () => {

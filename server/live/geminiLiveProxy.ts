@@ -100,21 +100,70 @@ export function normalizeLiveVoiceName(raw?: string): string {
   return 'Kore';
 }
 
-export function isSameOriginUpgrade(req: IncomingMessage): boolean {
+const AI_STUDIO_SIBLING_HOST_RE = /^ais-(dev|pre)-([a-z0-9-]+\.run\.app)$/i;
+
+function isAllowedByAppUrl(parsedOrigin: URL, appUrlRaw: string): boolean {
+  if (!appUrlRaw) return false;
+  try {
+    const appUrl = new URL(appUrlRaw);
+    if (appUrl.protocol !== 'http:' && appUrl.protocol !== 'https:') return false;
+    if (parsedOrigin.origin.toLowerCase() === appUrl.origin.toLowerCase()) {
+      return true;
+    }
+    // AI Studio preview serves the same app across matched `ais-dev-<id>.run.app` and `ais-pre-<id>.run.app`
+    if (parsedOrigin.protocol === 'https:' && appUrl.protocol === 'https:') {
+      const appMatch = AI_STUDIO_SIBLING_HOST_RE.exec(appUrl.hostname);
+      const originMatch = AI_STUDIO_SIBLING_HOST_RE.exec(parsedOrigin.hostname);
+      if (appMatch && originMatch && appMatch[2].toLowerCase() === originMatch[2].toLowerCase()) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function isSameOriginUpgrade(
+  req: IncomingMessage,
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
   const originHeader = req.headers.origin;
   if (!originHeader) {
     // Non-browser clients without Origin still must present a valid single-use ticket.
     return true;
   }
-  const hostHeader = String(req.headers.host ?? '').trim().toLowerCase();
-  if (!hostHeader) return false;
+  let parsed: URL;
   try {
-    const parsed = new URL(originHeader);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
-    return parsed.host.toLowerCase() === hostHeader;
+    parsed = new URL(originHeader);
   } catch {
     return false;
   }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+
+  const originHost = parsed.host.toLowerCase();
+  const hostHeader = String(req.headers.host ?? '').trim().toLowerCase();
+  if (hostHeader && originHost === hostHeader) {
+    return true;
+  }
+
+  // Only trust X-Forwarded-Host when operator explicitly enabled TRUST_PROXY=1/true
+  const trustProxy = ['1', 'true'].includes((env.TRUST_PROXY ?? '').trim().toLowerCase());
+  if (trustProxy) {
+    const rawForwarded = req.headers['x-forwarded-host'];
+    const forwardedStr = Array.isArray(rawForwarded) ? (rawForwarded[0] ?? '') : (rawForwarded ?? '');
+    const firstForwarded = forwardedStr.split(',')[0].trim().toLowerCase();
+    if (firstForwarded && originHost === firstForwarded) {
+      return true;
+    }
+  }
+
+  const appUrlRaw = (env.APP_URL ?? '').trim();
+  if (isAllowedByAppUrl(parsed, appUrlRaw)) {
+    return true;
+  }
+
+  return false;
 }
 
 export function extractTicketFromProtocols(protocols: string[]): string | null {

@@ -21,7 +21,7 @@ telegram-voice-bot/
 ├── start-linux.sh          # Linux / macOS 一鍵啟動腳本（含強制安全驗證）
 ├── docs/                   # 圖解操作手冊、安全設計、開發規範、測試覆蓋矩陣與待辦清單
 ├── src/                    # Web Voice Bot 網頁前端（含「即時通話 Live」等 7 個分頁與預設遮罩保護）
-└── telegram-voice-bot/     # Python 核心與 394 項自動化測試（根目錄另有 127 項 Node 測試）
+└── telegram-voice-bot/     # Python 核心與 420+ 項自動化測試（根目錄另有 150+ 項 Node 測試，最新數量見 CI）
 ```
 
 ---
