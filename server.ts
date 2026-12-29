@@ -1,5 +1,5 @@
-import { resolveClientIp } from './clientIp';
-import { resolveChatId, resolveUserId } from './actorIdentity';
+import { resolveClientIp } from './clientIp.js';
+import { resolveChatId, resolveUserId } from './actorIdentity.js';
 import 'dotenv/config';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { spawn } from 'child_process';
