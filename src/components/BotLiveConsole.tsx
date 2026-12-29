@@ -611,9 +611,11 @@ export function BotLiveConsole() {
   }, []);
 
   useEffect(() => {
-    void fetchStatus();
-    void fetchTtsProbe();
-    void loadMicDevices();
+    const initTimer = window.setTimeout(() => {
+      void fetchStatus();
+      void fetchTtsProbe();
+      void loadMicDevices();
+    }, 0);
     const recovered = VoiceAudioDiagnosticLogger.recoverInterruptedSession();
     if (recovered) {
       setRecoveredCrashSession(recovered);
@@ -629,15 +631,17 @@ export function BotLiveConsole() {
     window.addEventListener('pointerdown', markUserInteraction, { passive: true, once: true });
     window.addEventListener('keydown', markUserInteraction, { passive: true, once: true });
     return () => {
+      window.clearTimeout(initTimer);
       window.removeEventListener('pagehide', handlePageHide);
       window.removeEventListener('pointerdown', markUserInteraction);
       window.removeEventListener('keydown', markUserInteraction);
     };
-  }, [fetchStatus, loadMicDevices]);
+  }, [fetchStatus, fetchTtsProbe, loadMicDevices]);
 
   // Dual-layer hydration & server reconciliation: survives tab switches, refreshes, and server restarts
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
     const todayKey = getLocalDayKey();
     const localResult = ConversationRepository.loadToday(storageChatKey, todayKey);
     setTurns(localResult.retained);
@@ -651,7 +655,7 @@ export function BotLiveConsole() {
           `/api/bot/history?botId=${encodeURIComponent(activeBotId)}&chatId=${encodeURIComponent(
             activeChatId
           )}&dayKey=${encodeURIComponent(todayKey)}`,
-          { cache: 'no-store', headers: { 'X-Bot-Id': activeBotId } }
+          { cache: 'no-store', headers: { 'X-Bot-Id': activeBotId }, signal: controller.signal }
         );
         if (!res.ok || cancelled) return;
         const data = (await res.json()) as {
@@ -685,6 +689,7 @@ export function BotLiveConsole() {
           await botGuardFetch('/api/bot/history/sync', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Bot-Id': activeBotId },
+            signal: controller.signal,
             body: JSON.stringify({
               botId: activeBotId,
               chatId: activeChatId,
@@ -703,9 +708,15 @@ export function BotLiveConsole() {
       }
     };
 
-    void reconcileWithServer();
+    const reconcileTimer = window.setTimeout(() => {
+      if (!cancelled) {
+        void reconcileWithServer();
+      }
+    }, 0);
     return () => {
       cancelled = true;
+      window.clearTimeout(reconcileTimer);
+      controller.abort();
     };
   }, [activeBotId, activeChatId, storageChatKey]);
 

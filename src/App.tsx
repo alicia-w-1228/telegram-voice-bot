@@ -173,6 +173,41 @@ export default function App() {
         setSecurityGate(data);
         return;
       }
+      if (res.status === 401) {
+        setSecurityGate({
+          passed: false,
+          startupPassed: true,
+          checkedAt: new Date().toISOString(),
+          violations: [
+            {
+              id: 'web_api_token_required',
+              phase: 'runtime',
+              title: '需要輸入 WEB_API_TOKEN 驗證（HTTP 401）',
+              reason: '伺服器已啟用遠端驗證，尚未輸入或輸入了錯誤的 WEB_API_TOKEN。',
+              remediation: '請在跳出的驗證視窗填入伺服器 Secrets 或 .env 中設定的 WEB_API_TOKEN 並重新載入。',
+            },
+          ],
+        });
+        return;
+      }
+      if (res.status === 403) {
+        setSecurityGate({
+          passed: false,
+          startupPassed: false,
+          checkedAt: new Date().toISOString(),
+          violations: [
+            {
+              id: 'non_loopback_missing_web_token',
+              phase: 'startup',
+              title: '伺服器尚未設定 WEB_API_TOKEN（HTTP 403 安全鎖定）',
+              reason: '非本機／雲端環境在未設定高強度 WEB_API_TOKEN 前會拒絕所有 /api/* 存取。',
+              remediation:
+                '請執行 openssl rand -hex 32 產生自訂隨機密碼，寫入雲端 Secrets 或 .env 的 WEB_API_TOKEN 後重新啟動服務。',
+            },
+          ],
+        });
+        return;
+      }
       setSecurityGate({
         passed: false,
         startupPassed: false,
@@ -208,7 +243,12 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    void checkSecurityGate();
+    const timer = window.setTimeout(() => {
+      void checkSecurityGate();
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [checkSecurityGate]);
   const [urlInput, setUrlInput] = useState('');
   const [loadingRepo, setLoadingRepo] = useState(false);

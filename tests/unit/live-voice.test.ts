@@ -383,6 +383,90 @@ describe('Gemini Live proxy protocol & ticket security', () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+
+  it('rejects cross-origin WebSocket upgrades with 403 and accepts APP_URL reverse-proxied Origin with 101 (Issue #138)', async () => {
+    const prevAppUrl = process.env.APP_URL;
+    process.env.APP_URL = 'https://ais-dev-e2etest.run.app';
+
+    const manager = new GeminiLiveVoiceManager({
+      getGeminiApiKey: () => 'AIzaSyTestKeyForUnitTestsOnly0000000',
+      getClientIp: () => '127.0.0.1',
+      systemInstruction: 'test-system',
+      sanitizeOutput: (s) => s,
+      screenUserText: (s) => ({ blocked: false, sanitizedText: s }),
+      log: () => undefined,
+      maskIp: (ip) => ip,
+      upstreamFactory: () => {
+        const mock = new MockUpstreamWebSocket();
+        setTimeout(() => {
+          mock.emit('open');
+          mock.emit('message', { data: JSON.stringify({ setupComplete: {} }) });
+        }, 10);
+        return mock;
+      },
+    });
+
+    const server = http.createServer();
+    manager.attachToServer(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    assert.ok(addr && typeof addr === 'object');
+
+    const rawUpgrade = (origin: string, ticket: string): Promise<string> =>
+      new Promise((resolve, reject) => {
+        const req = http.request({
+          host: '127.0.0.1',
+          port: addr.port,
+          path: LIVE_WS_PATH,
+          method: 'GET',
+          headers: {
+            Host: `127.0.0.1:${addr.port}`,
+            Origin: origin,
+            Connection: 'Upgrade',
+            Upgrade: 'websocket',
+            'Sec-WebSocket-Version': '13',
+            'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
+            'Sec-WebSocket-Protocol': `${LIVE_WS_SUBPROTOCOL}, ticket.${ticket}`,
+          },
+        });
+        req.once('upgrade', (res, socket) => {
+          const status = `${res.statusCode ?? 0}`;
+          socket.destroy();
+          resolve(status);
+        });
+        req.once('response', (res) => {
+          let body = '';
+          res.on('data', (chunk) => {
+            body += String(chunk);
+          });
+          res.on('end', () => {
+            resolve(`${res.statusCode ?? 0}:${body}`);
+          });
+        });
+        req.once('error', reject);
+        req.end();
+      });
+
+    try {
+      const evilTicket = manager.issueTicket('127.0.0.1', 'Kore');
+      assert.equal(evilTicket.ok, true);
+      if (!evilTicket.ok) return;
+      const evilResult = await rawUpgrade('https://evil.example', evilTicket.ticket);
+      assert.ok(evilResult.startsWith('403:'), `Expected 403 for evil origin, got ${evilResult}`);
+
+      const proxiedTicket = manager.issueTicket('127.0.0.1', 'Kore');
+      assert.equal(proxiedTicket.ok, true);
+      if (!proxiedTicket.ok) return;
+      const proxiedResult = await rawUpgrade('https://ais-dev-e2etest.run.app', proxiedTicket.ticket);
+      assert.equal(proxiedResult, '101');
+    } finally {
+      if (prevAppUrl === undefined) delete process.env.APP_URL;
+      else process.env.APP_URL = prevAppUrl;
+      manager.closeAllSessions('test_done');
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
 });
 
 describe('Browser PCM16 audio resampling helpers', () => {
