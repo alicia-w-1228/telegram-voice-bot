@@ -131,16 +131,29 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Tag must be on main and match package.json
+      - name: Validate SemVer tag, pre-release status, and package.json match
+        id: tag_meta
         env:
           TAG: ${{ github.ref_name }}
         run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.[1-9][0-9]*)?$ ]]; then
+            echo "::error::Tag $TAG does not follow SemVer (expected vX.Y.Z or vX.Y.Z-{alpha|beta|rc}.N)."
+            exit 1
+          fi
           git fetch origin main
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
             || { echo "::error::Tag $TAG is not on main. Release only from main."; exit 1; }
           PKG="v$(node -p "require('./package.json').version")"
           [ "$PKG" = "$TAG" ] \
             || { echo "::error::Tag $TAG does not match package.json version $PKG."; exit 1; }
+          if [[ "$TAG" == *-* ]]; then
+            echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
+            echo "[INFO] Detected pre-release tag: $TAG"
+          else
+            echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
+            echo "[INFO] Detected stable release tag: $TAG"
+          fi
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -219,6 +232,7 @@ jobs:
 
           test -f INSTALL.md
           test -f docs/USER_GUIDE_VISUAL.md
+          test -f docs/release/RELEASE_PROCESS.md
           test -f dist/index.html
           test -x start-linux.sh
           bash -n start-linux.sh
@@ -282,10 +296,18 @@ jobs:
       - name: Build Release Notes
         env:
           TAG: ${{ github.ref_name }}
+          IS_PRERELEASE: ${{ steps.tag_meta.outputs.is_prerelease }}
         run: |
+          PRERELEASE_BANNER=""
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            PRERELEASE_BANNER="> [!WARNING]
+          > **本版本為測試版（Pre-release）**，仍在驗證階段，正式使用請下載標示 \`Latest\` 的穩定發行版。
+          "
+          fi
           cat <<EOF > release-notes.md
           # Telegram & Web AI Voice Bot ${TAG}
 
+          ${PRERELEASE_BANNER}
           ## 下載與安裝（請選擇對應作業系統）
 
           | 作業系統 | 下載檔案 | 啟動方式 |
@@ -294,7 +316,7 @@ jobs:
           | **Linux / macOS** | \`telegram-voice-bot-${TAG}-linux.tar.gz\` | 解壓後執行 \`chmod +x ./start-linux.sh && ./start-linux.sh\` |
           | **完整性校驗碼** | \`SHA256SUMS.txt\` | 下載後務必先核對 SHA-256 再解壓 |
 
-          > 解壓後的資料夾根目錄皆附有與該平台完全一致的 **\`INSTALL.md\`** 逐步安裝與排錯指南，以及圖解操作手冊 **\`docs/USER_GUIDE_VISUAL.md\`** 與發行驗證說明 **\`docs/release/RELEASE_PROCESS.md\`**。
+          > 解壓後的資料夾根目錄皆附有與該平台完全一致的 **\`INSTALL.md\`** 逐步安裝與排錯指南，以及圖解操作手冊 **\`docs/USER_GUIDE_VISUAL.md\`** 與發版驗證規則 **\`docs/release/RELEASE_PROCESS.md\`**。
 
           ### 安全驗證（解壓前必做）
           - **Windows (PowerShell)**：\`Get-FileHash .\\telegram-voice-bot-${TAG}-windows.zip -Algorithm SHA256\`（比對 \`SHA256SUMS.txt\`）
@@ -317,5 +339,7 @@ jobs:
         with:
           name: "Telegram & Web AI Voice Bot ${{ github.ref_name }}"
           body_path: release-notes.md
+          prerelease: ${{ steps.tag_meta.outputs.is_prerelease == 'true' }}
+          make_latest: ${{ steps.tag_meta.outputs.is_prerelease == 'true' && 'false' || 'true' }}
           generate_release_notes: true
           files: release/*
