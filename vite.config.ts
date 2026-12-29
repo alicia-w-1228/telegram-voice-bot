@@ -34,6 +34,23 @@ export default defineConfig(() => {
             '@': path.resolve(import.meta.dirname, '.'),
       },
     },
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              { name: 'vendor-react', test: /[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]/, priority: 30 },
+              { name: 'vendor-recharts', test: /[\\/]node_modules[\\/](?:recharts|d3-|victory-vendor)[\\/]/, priority: 25 },
+              { name: 'vendor-jspdf', test: /[\\/]node_modules[\\/]jspdf[\\/]/, priority: 25 },
+              { name: 'vendor-html2canvas', test: /[\\/]node_modules[\\/]html2canvas[\\/]/, priority: 25 },
+              { name: 'vendor-canvg', test: /[\\/]node_modules[\\/](?:canvg|fflate)[\\/]/, priority: 25 },
+              { name: 'vendor-motion', test: /[\\/]node_modules[\\/](?:motion|framer-motion)[\\/]/, priority: 20 },
+              { name: 'vendor-icons', test: /[\\/]node_modules[\\/]lucide-react[\\/]/, priority: 15 },
+            ],
+          },
+        },
+      },
+    },
     server: {
       // Allow AI Studio / Cloud Run preview hosts without disabling Vite host-header protection locally
       allowedHosts: [

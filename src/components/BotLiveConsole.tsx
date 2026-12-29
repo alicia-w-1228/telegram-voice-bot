@@ -1833,7 +1833,7 @@ export function BotLiveConsole() {
   const preflightIssues: string[] = [];
   if (status?.preflight) {
     if (!status.preflight.nodeOk) {
-      preflightIssues.push(`Node.js 版本過舊（目前 ${status.preflight.nodeVersion}，需 20+）。`);
+      preflightIssues.push(`Node.js 版本過舊（目前 ${status.preflight.nodeVersion}，需 22+）。`);
     }
     if (!status.preflight.pythonOk) {
       preflightIssues.push(status.preflight.pythonHint);

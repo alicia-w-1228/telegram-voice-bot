@@ -1,6 +1,6 @@
 {
-  "name": "RepoFetch",
-  "description": "Fetch, inspect, and download public GitHub repository structures and files directly in your browser.",
+  "name": "Web Voice Bot — AI Voice Assistant Console",
+  "description": "Production-hardened AI Voice Assistant for Telegram and Web with Gemini Live real-time voice, fail-closed Security Gate, and Prometheus observability.",
   "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

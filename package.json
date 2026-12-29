@@ -25,6 +25,9 @@
     "low-resource"
   ],
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "tsx server.ts",
     "start": "tsx server.ts",
