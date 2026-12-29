@@ -2490,7 +2490,7 @@ export function SystemResourcesPanel({ onOpenWebBot }: SystemResourcesPanelProps
                   <div className="py-2.5 flex items-baseline justify-between gap-3">
                     <dt className="text-slate-500">目標端點</dt>
                     <dd className="font-mono tabular-nums font-medium text-slate-900">
-                      {snapshot?.redis.target ?? '127.0.0.1:6379'}
+                      {snapshot?.redis.target ?? 'local-redis'}
                     </dd>
                   </div>
                   <div className="py-2.5 flex items-baseline justify-between gap-3">

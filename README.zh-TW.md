@@ -225,6 +225,7 @@ pytest -v --cov=.
 
 ## 完整文件索引
 
+- [圖解操作手冊（看圖就會用・USER_GUIDE_VISUAL.md）](docs/USER_GUIDE_VISUAL.md)
 - [部署前安全與維運自我檢查清單（SECURITY_CHECKLIST.md）](docs/SECURITY_CHECKLIST.md)
 - [English README](README.md)
 - [Telegram Bot 技術文件](telegram-voice-bot/README.md)
