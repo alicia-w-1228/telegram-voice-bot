@@ -290,7 +290,7 @@ const RUNTIME_GUIDES: Record<RuntimeOs, RuntimeGuide> = {
     shortLabel: 'Windows',
     shellName: 'PowerShell',
     scriptName: 'start-win11.ps1',
-    prereqNote: '需先安裝 Node.js 20+、Python 3.11+（勾選 Add to PATH）與 ffmpeg（裝完請重開終端機）：',
+    prereqNote: '需先安裝 Node.js 22+、Python 3.11+（勾選 Add to PATH）與 ffmpeg（裝完請重開終端機）：',
     prereqCmd: 'winget install Gyan.FFmpeg',
     quickStartCmd: 'powershell -ExecutionPolicy Bypass -File .\\start-win11.ps1',
     manualCmds: [
@@ -309,7 +309,7 @@ const RUNTIME_GUIDES: Record<RuntimeOs, RuntimeGuide> = {
     shortLabel: 'Linux',
     shellName: 'Bash',
     scriptName: 'start-linux.sh',
-    prereqNote: 'Ubuntu / Debian 需先安裝 Node.js 20+、Python 3.11+、python3-venv 與 ffmpeg：',
+    prereqNote: 'Ubuntu / Debian 需先安裝 Node.js 22+、Python 3.11+、python3-venv 與 ffmpeg：',
     prereqCmd: 'sudo apt update && sudo apt install -y ffmpeg python3-venv',
     quickStartCmd: 'chmod +x ./start-linux.sh && ./start-linux.sh',
     manualCmds: [
@@ -2796,7 +2796,7 @@ export function BotLiveConsole() {
                   <div className="divide-y divide-slate-100 border border-slate-200 rounded-md text-xs">
                     {[
                       {
-                        label: 'Node.js 20+',
+                        label: 'Node.js 22+',
                         ok: status.preflight.nodeOk,
                         value: status.preflight.nodeVersion,
                       },

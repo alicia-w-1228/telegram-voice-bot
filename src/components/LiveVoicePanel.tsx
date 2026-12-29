@@ -436,6 +436,10 @@ export function LiveVoicePanel() {
             <p className="flex-1">{noticeBanner}</p>
           </div>
         )}
+
+        <p className="mt-3 text-xs text-slate-500">
+          提示：即時通話模式（Gemini Live）不直接讀取本機程式碼；若需精準分析程式細節，請於下方補充文字貼上片段，或改用「Web Bot」分頁。
+        </p>
       </section>
 
       {/* Main Split: Call Controls & Live Orb + Live Transcript */}

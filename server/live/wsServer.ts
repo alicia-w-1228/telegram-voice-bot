@@ -2,7 +2,7 @@
  * Minimal, zero-dependency RFC 6455 WebSocket server connection over Node's Duplex socket.
  *
  * Designed specifically for the Gemini Live voice proxy so the project stays
- * zero-new-dependency (keeping all four lockfiles untouched and supply-chain tight).
+ * zero-new-dependency (keeping package-lock.json and Python lockfiles untouched).
  */
 import crypto from 'node:crypto';
 import type { IncomingMessage } from 'node:http';

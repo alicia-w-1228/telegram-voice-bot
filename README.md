@@ -137,9 +137,11 @@ Run `npm run doctor` anytime to verify your local environment, Python venv, FFmp
 | Variable | Purpose | Where to get / set it |
 |---|---|---|
 | **`GEMINI_API_KEY`** | Backend LLM, STT, and Gemini Live API calls | Free key from [Google AI Studio](https://aistudio.google.com/apikey) → set in `.env` (local) or platform **Secrets** (AI Studio / Cloud Run). |
-| **`WEB_API_TOKEN`** | Protects non-loopback / reverse-proxied `/api/*` and `/metrics` endpoints | **Self-generated** 32+ char random password (`openssl rand -hex 32`) — **not** a Telegram or Gemini key. Required on cloud/preview hosts; when the browser opens the **"API Token Required"** dialog, enter this exact value (kept only in tab `sessionStorage`). |
+| **`WEB_API_TOKEN`** | Protects non-loopback / reverse-proxied `/api/*` and `/metrics` endpoints | **Self-generated** 32+ char random password (`openssl rand -hex 32`) — **not** a Telegram or Gemini key. Returns **HTTP 403** when unset on non-loopback/cloud hosts, and **HTTP 401** when set but missing/mismatched in `Authorization: Bearer` (enter it in the browser's **"API Token Required"** dialog; kept only in tab `sessionStorage`). |
 | **`ALLOWED_USER_IDS`** | Fail-closed user allowlist (comma-separated positive integers) | Your numeric Telegram User ID or any custom private positive integer (`123456` is rejected). |
 | **`CSP_FRAME_ANCESTORS`** *(optional)* | Allows embedding inside trusted iframe previews | Defaults to `'none'` + `X-Frame-Options: DENY`. Set e.g. `'self' https://aistudio.google.com` only if hosting behind an iframe preview. |
+
+- **Default backend models** (overridable via `.env`): primary chat / STT `gemini-3.1-flash-lite` (`GEMINI_MODEL`), automatic fallback `gemini-4-hydrogen` (`GEMINI_FALLBACK_MODEL`), Gemini TTS `gemini-3.8-flash-lite-tts`, and real-time bidirectional voice `gemini-live-1` (`GEMINI_LIVE_MODEL`).
 
 
 ### Option 4: Lightweight Telegram Bot Only (1C/1G VPS)
