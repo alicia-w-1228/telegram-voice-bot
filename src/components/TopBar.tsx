@@ -6,7 +6,6 @@ export type WorkspaceTab =
   | 'resources'
   | 'compliance'
   | 'loadtest'
-  | 'delivery'
   | 'explorer'
   | 'recent'
   | 'formats';
@@ -28,7 +27,6 @@ export function TopBar({
     { id: 'resources', label: '系統資源' },
     { id: 'compliance', label: 'Compliance' },
     { id: 'loadtest', label: '壓測報告' },
-    { id: 'delivery', label: 'Email / ZIP' },
     { id: 'explorer', label: recentCount > 0 ? `GitHub Explorer (${recentCount})` : 'GitHub Explorer' },
   ];
 

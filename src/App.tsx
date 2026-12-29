@@ -32,9 +32,6 @@ const CompliancePanel = lazy(() =>
 const LoadTestReportPanel = lazy(() =>
   import('./components/LoadTestReportPanel').then((m) => ({ default: m.LoadTestReportPanel }))
 );
-const EmailDeliveryPanel = lazy(() =>
-  import('./components/EmailDeliveryPanel').then((m) => ({ default: m.EmailDeliveryPanel }))
-);
 import {
   downloadFilesAsZip,
   downloadSingleFile,
@@ -642,13 +639,6 @@ export default function App() {
           {activeTab === 'loadtest' && (
             <ErrorBoundary key="loadtest" sectionLabel="壓測報告面板">
               <LoadTestReportPanel />
-            </ErrorBoundary>
-          )}
-
-          {/* EMAIL DELIVERY TAB */}
-          {activeTab === 'delivery' && (
-            <ErrorBoundary key="delivery" sectionLabel="Email / ZIP 匯出面板">
-              <EmailDeliveryPanel />
             </ErrorBoundary>
           )}
         </Suspense>
