@@ -146,15 +146,15 @@ cp .env.example .env && chmod 600 .env
 ## 核心功能與網頁分頁一覽
 
 ### 三模式語音與多輪對話
-- **Telegram 機器人**：支援語音訊息（`.ogg`/Opus 磁碟串流，Tier-1 上限 5 MB、Tier-2 上限 10 MB）與文字對話，具 SSE 串流編輯回覆、UTF-16 安全自動分段（4,096 code units）、每聊天室滾動記憶、`/reset` 與 `/verify`。
-- **Web 語音控制台（`Web Bot`）**：瀏覽器麥克風錄音與即時音量表、零拷貝二進位串流上傳（`/api/bot/voice-stream`）、多機器人切換、錄音串流診斷，以及 Edge-TTS 與 Gemini TTS 自動備援。
+- **Telegram 機器人**：支援語音訊息（`.ogg`/Opus 磁碟串流，Tier-1 上限 5 MB、Tier-2 上限 10 MB）與文字對話，具 SSE 串流編輯回覆、UTF-16 安全自動分段（4,096 code units）、**持久化多輪對話記憶**（`CONVERSATION_STORAGE=auto|redis|sqlite|memory`，支援 Redis TTL 與 WAL `0600` SQLite，故障自動降級 L1 記憶體）、`/reset` 與 `/verify`。
+- **Web 語音控制台與動態管理台（`Web Bot`）**：瀏覽器麥克風錄音與即時音量表、零拷貝二進位串流上傳（`/api/bot/voice-stream`）、多機器人切換、錄音串流診斷、**亞秒級零停機設定熱重載**（`POST /api/bot/config` 透過 Redis Pub/Sub 與 `500 ms` 原子 `0600` JSON 檔即時同步至運行中 Telegram Bot），以及**每 5 秒 Telegram Bot 心跳與 50 筆去敏錯誤日誌面板**（`GET /api/bot/runtime-status`）。
 - **即時雙向語音通話（`即時通話 Live`）**：透過全雙工 WebSocket 串接 **Gemini Live API**（預設 `gemini-live-1`，可用 `GEMINI_LIVE_MODEL` 自訂），採用瀏覽器 `AudioWorklet` 16 kHz PCM 串流收音與無縫 24 kHz PCM 播放，支援**隨時開口打斷（Barge-in）**、5 種預設聲線切換與即時雙語逐字稿（此模式不需 Python 或 FFmpeg 即可使用）。
 
 | 網頁分頁 | 用途 | 一般使用者需要嗎 |
 | --- | --- | --- |
-| **Web Bot** | 文字與語音聊天、多輪記憶、`/reset` 與 `/status`、多機器人切換、錄音串流診斷 | **需要** |
+| **Web Bot** | 文字與語音聊天、多輪記憶、`/reset` 與 `/status`、多機器人切換、動態參數熱更新與 TTS 探測 | **需要** |
 | **即時通話 Live** | Gemini Live API（`gemini-live-1`）WebSocket 低延遲雙向語音通話、即時打斷與雙語字幕 | **推薦試用** |
-| **系統資源** | 即時排隊深度、回應延遲、Prometheus 指標與告警設定 | 選用（管理／開發） |
+| **系統資源** | 即時排隊深度、回應延遲、Prometheus 指標、Telegram Bot 即時心跳與去敏錯誤日誌 | 選用（管理／開發） |
 | **Compliance** | ISO/IEC 27036 供應商風險盤點、CycloneDX 1.5 SBOM 匯出 | 選用（合規／稽核） |
 | **壓測報告** | 檢視壓力測試圖表與 PDF 報表匯出 | 選用（效能評估） |
 | **GitHub Explorer** | 貼上 GitHub 網址快速檢視原始碼樹與檔案 | 選用 |
@@ -171,18 +171,18 @@ cp .env.example .env && chmod 600 .env
 
 ### 可抽換 AI 供應商（雲端或地端皆可）
 - **LLM**：Web 端使用 Google Gemini（`@google/genai` 與 Gemini Live `gemini-live-1`）；Telegram 端支援任何 OpenAI 相容 SSE 端點（`ZEN_API_BASE` / `ZEN_MODEL`），包含地端 **Ollama / vLLM**（在 `ZEN_API_KEY` 填入任意非空佔位字如 `ollama` 即可，無雲端費用）。
-- **STT**：Web 端使用 Gemini 語音轉文字；Telegram 端支援 OpenAI Whisper API 或自架 Whisper（`WHISPER_URL`）。
-- **TTS**：微軟 **Edge-TTS**（免費免金鑰）、**OpenAI TTS**、地端 **Piper** 與 **Gemini TTS**，失敗時自動降級為純文字回覆。
+- **STT**：Web 端使用 Gemini 語音轉文字；Telegram 端支援 OpenAI Whisper API 或自架 Whisper（`WHISPER_URL`），支援從管理台即時熱更新模型與語言。
+- **TTS**：微軟 **Edge-TTS**（免費免金鑰）、**OpenAI TTS**（`TTS_API_BASE` 防 SSRF 檢查）、地端 **Piper**（`.onnx` 防路徑遍歷＋受限 `-threads 1` FFmpeg WAV→MP3 轉碼）與 **Gemini TTS**；支援 `TTS_FALLBACK_PROVIDER=edge|none` 自動備援、`GET /api/bot/tts/probe` 零金鑰可用性探測與純文字優雅降級。
 
 ### 縱深防禦安全架構
-- **跨語言單一來源 Prompt Injection 防護**：Python 與 TypeScript 共用同一份規則檔（[`injection_rules.json`](telegram-voice-bot/bot/injection_rules.json)），具備 Unicode NFKC 正規化、隱藏／雙向控制字元清除、`<user_message>` 邊界隔離、參數竄改型別防禦（`server/voiceInputGuard.ts`），以及輸出與日誌機密遮罩（`AIza...`、`ghp_...`、`sk-...`、Telegram Bot Token、`redis://` 密碼與 PEM 私鑰）。
-- **後端強制安全閘道（Fail-Closed Security Gate：`server/securityGate.ts`）**：若 POSIX `.env` 權限非 `0600`、`.env` 被 Git 追蹤、非本機或反向代理未設 32 字元以上高強度 `WEB_API_TOKEN`、或包含禁用 ID `123456`，啟動直接拒絕（`exit 1`）；執行期於 AI／語音／即時通話端點回傳 `HTTP 403` 並鎖定操作畫面。
+- **跨語言單一來源 Prompt Injection 防護**：Python 與 TypeScript 共用同一份規則檔（[`injection_rules.json`](telegram-voice-bot/bot/injection_rules.json)），具備 Unicode NFKC 正規化、隱藏／雙向控制字元清除、`<user_message>` 邊界隔離、低優先權 `<operator_persona>` 角色區、參數竄改型別防禦（`server/voiceInputGuard.ts`），以及輸出／串流／日誌機密與系統提示詞哨兵攔截（`AIza...`、`ghp_...`、`sk-...`、Telegram Bot Token、`redis://` 密碼與 PEM 私鑰）。
+- **後端強制安全閘道（`server/securityGate.ts`）與 OWASP 加固（`server/owaspHeaders.ts`）**：若 POSIX `.env` 權限非 `0600`、`.env` 被 Git 追蹤、非本機或反向代理未設 32 字元以上高強度 `WEB_API_TOKEN`、或包含禁用 ID `123456`，啟動直接拒絕（`exit 1`）；並強制套用 CSP／HSTS 安全標頭、LLM 輸出 Token 上限與零密鑰設定白名單（`server/runtimeConfigValidation.ts`）。
 - **BotGuard、雙層速率限制與即時通話 WebSocket 驗證**：全站非 `/health` 路由掛載標準 `express-rate-limit`、AES-256-GCM 綁定 IP/UA 短期權杖、SHA-256 Proof-of-Work 驗證、隱藏表單欄位蜜罐（Form Honeypot）；即時通話採用 **30 秒單次使用、綁定 IP 的通行證**（`POST /api/bot/live-ticket` + `Sec-WebSocket-Protocol` + 同源 `Origin` 驗證），確保 `GEMINI_API_KEY` 絕不離開伺服器。
-- **預設介面去敏遮罩與零機密日誌**：介面預設遮罩 `ALLOWED_USER_IDS`、對話 `ID`、氣泡 `uid=***` 與 Redis 端點（`local-redis` / `remote-redis (masked)`）；結構化 JSON 日誌器會遞迴遮蔽所有憑證。
-- **部署前基線與待辦追蹤**：上線前請核對 [部署前安全與維運自我檢查清單](docs/SECURITY_CHECKLIST.md)，追蹤中的改進與規劃見 [專案待辦清單（docs/TODO.md）](docs/TODO.md)。
+- **預設介面去敏遮罩與零機密日誌**：介面預設遮罩 `ALLOWED_USER_IDS`、對話 `ID`、氣泡 `uid=***` 與 Redis 端點（`local-redis` / `remote-redis (masked)`）；結構化 JSON 日誌器與 Telegram Bot 錯誤 ring buffer 寫入前一律強制脫敏。
+- **部署前基線、OWASP 對照與待辦追蹤**：上線前請核對 [部署前安全與維運自我檢查清單](docs/SECURITY_CHECKLIST.md)、[OWASP Web & LLM 安全合規對照表](docs/OWASP_SECURITY_COMPLIANCE.md) 與 [專案待辦清單（docs/TODO.md）](docs/TODO.md)。
 
 ### 內建可觀測性與合規稽核
-- **健康與指標端點**：`/health`（存活檢查）、`/ready`（快取式就緒檢查）、`/metrics`（Prometheus v0.0.4 格式）與即時監控圖表。
+- **健康與指標端點**：`/health`（存活檢查）、`/ready`（快取式就緒檢查）、`/metrics`（Prometheus v0.0.4 格式，含 `conversation_persistence_errors_total` 與 `tts_fallback_total`）、`/api/bot/runtime-status`（Telegram Bot 即時心跳與去敏錯誤）與即時監控圖表。
 - **分散式追蹤**：W3C `traceparent` 貫穿 HTTP → Queue → Worker → STT/LLM/TTS/FFmpeg。
 - **供應鏈合規**：內建 CycloneDX 1.5 SBOM 匯出（`/api/observability/sbom`）與 ISO/IEC 27036 供應鏈治理面板。
 

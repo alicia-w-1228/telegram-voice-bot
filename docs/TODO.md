@@ -20,15 +20,14 @@
 - [x] **補齊雙平台發行安裝注意事項、發行驗證說明與 SemVer／Pre-release／每週定頻發版規範** — `完成日期：2026-12-29`（PR #105–#106，`docs/release/INSTALL-{LINUX,WINDOWS}.md`、`docs/release/RELEASE_PROCESS.md`、`.github/workflows/release.yml`）
 - [x] **修復 Issue #107（`npm start` 改用 `tsx server.ts`、將 `tsx` 移入 `dependencies` 並加入 CI 啟動煙霧測試）** — `完成日期：2026-12-29`（PR #108）
 - [x] **拍板 Issue #22 與 `Spec_bot_management_web.md` 路線（ADR-01）**：正式決議由現有 **Node/Express + React + Python** 完成動態管理後台與熱重載，不再另寫 ASP.NET Core 版本，並建立完整 OpenSpec 規格套件 `openspec/changes/align-issues-22-25-26/` — `完成日期：2026-12-29`（PR #109）
-- [x] **補齊 OWASP Web + LLM 對照檢出的 4 項安全強化（CSP/HSTS、`maxOutputTokens`、Python `<user_message>` 邊界標籤＋模型回覆／串流機密與系統提示詞哨兵攔截）** — `完成日期：2026-12-29`（`server/owaspHeaders.ts`、`opencode_client.py`、`docs/OWASP_SECURITY_COMPLIANCE.md`）
+- [x] **補齊 OWASP Web + LLM 對照檢出的 4 項安全強化（CSP/HSTS、`maxOutputTokens`、Python `<user_message>` 邊界標籤＋模型回覆／串流機密與系統提示詞哨兵攔截）** — `完成日期：2026-12-29`（PR #110，`server/owaspHeaders.ts`、`opencode_client.py`、`docs/OWASP_SECURITY_COMPLIANCE.md`）
+- [x] **依已核准之 OpenSpec（`openspec/changes/align-issues-22-25-26/`）完整實作 Issues #26、#25、#22 並通過雙端 TDD 與靜態安全檢查** — `完成日期：2026-12-29`（PR #111 持久化多輪記憶 Redis/SQLite、PR #122 可插拔 TTS Piper WAV→MP3＋備援＋零密鑰探測與 SSRF 防護、PR #126 亞秒級動態熱重載＋去敏 5 秒心跳面板與共享 Docker Volume；Python 418 項＋Node 141 項全數通過）
 
 ---
 
 ## 二、待辦事項（尚未執行，依優先順序排列）
 
-### 高優先（已核准之 OpenSpec 需求與安全／測試強化）
-- [ ] **依已核准之 OpenSpec（`openspec/changes/align-issues-22-25-26/tasks.md`）實作 Issues #26、#25、#22** — `建立日期：2026-12-29`
-  - 說明：持久化多輪記憶（Redis / SQLite）、修復 Piper 音訊格式＋TTS 探測與備援、以及 Web 管理台到 Python Telegram Bot `< 1 秒` 零停機熱重載與去敏心跳日誌。
+### 高優先（安全／測試強化）
 - [ ] **處理過時且未使用的 `bun.lock`** — `建立日期：2026-12-29`
   - 說明：`bun.lock` 已落後 `package.json` 且實際未使用，但目前 `scripts/check-malicious-packages.mjs` 與 `tests/unit/malicious-scan.test.ts` 仍讀取它；建議一併移除 `bun.lock` 並更新掃描腳本與測試。
 - [ ] **補齊 Express HTTP 路由層獨立整合測試檔（`tests/unit/server-routes.test.ts`）** — `建立日期：2026-12-29`

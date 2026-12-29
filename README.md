@@ -146,8 +146,8 @@ Systemd unit templates for 1C/1G and standard hosts are included in [`telegram-v
 ## Key Features
 
 ### Multi-Mode Voice & Multi-Turn Chat
-- **Telegram Bot**: Handles voice notes (`.ogg`/Opus, disk-streamed, capped at 5 MB on Tier-1 1C/1G and 10 MB on Tier-2) and text with SSE streaming edits, automatic UTF-16 message chunking (4,096 code-unit safe), per-chat rolling memory, `/reset`, and `/verify`.
-- **Web Voice Console (`Web Bot`)**: Browser microphone capture with live dB level metering, zero-copy binary upload (`/api/bot/voice-stream`), multi-bot switching, live voice stream diagnostics, and automatic fallback between Edge-TTS and Gemini TTS.
+- **Telegram Bot**: Handles voice notes (`.ogg`/Opus, disk-streamed, capped at 5 MB on Tier-1 1C/1G and 10 MB on Tier-2) and text with SSE streaming edits, automatic UTF-16 message chunking (4,096 code-unit safe), **persistent multi-turn memory** (`CONVERSATION_STORAGE=auto|redis|sqlite|memory` with Redis TTL or WAL `0600` SQLite + fail-open L1 fallback), `/reset`, and `/verify`.
+- **Web Voice Console & Dynamic Admin (`Web Bot`)**: Browser microphone capture with live dB level metering, zero-copy binary upload (`/api/bot/voice-stream`), multi-bot switching, live voice stream diagnostics, **sub-second zero-downtime hot-reload** to the running Telegram Bot (`POST /api/bot/config` via Redis Pub/Sub + `500 ms` atomic `0600` JSON sync), and **live 5s Telegram Bot heartbeat + 50-entry redacted error log viewer** (`GET /api/bot/runtime-status`).
 - **Real-Time Live Call (`即時通話 Live`)**: Full-duplex WebSocket streaming to **Gemini Live API** (`gemini-live-1`, configurable via `GEMINI_LIVE_MODEL`), using browser `AudioWorklet` 16 kHz PCM capture, gapless 24 kHz PCM playback, instant **Barge-in** interruption, voice preset selection, and live bilingual transcripts — no Python/FFmpeg required for Live Call mode.
 
 ### Adaptive Resource Profiles (`cgroup` v1/v2 Aware)
@@ -162,18 +162,18 @@ Automatically detects host RAM and container cgroup limits to choose the safest 
 
 ### Pluggable AI Providers (Cloud or Local)
 - **LLM**: Google Gemini (`@google/genai` + Gemini Live `gemini-live-1`) on Web; any OpenAI-compatible SSE endpoint (`ZEN_API_BASE` / `ZEN_MODEL`) on Telegram — including local **Ollama / vLLM** (set any non-empty placeholder in `ZEN_API_KEY`, e.g., `ollama`, with zero cloud billing).
-- **STT**: Gemini audio transcription on Web, OpenAI Whisper API or self-hosted Whisper (`WHISPER_URL`) on Telegram.
-- **TTS**: Microsoft **Edge-TTS** (free, zero key), **OpenAI TTS**, local **Piper**, and **Gemini TTS** with graceful text-only degradation.
+- **STT**: Gemini audio transcription on Web, OpenAI Whisper API or self-hosted Whisper (`WHISPER_URL`) on Telegram (model & language hot-reloadable via Admin UI).
+- **TTS**: Microsoft **Edge-TTS** (free, zero key), **OpenAI TTS** (SSRF-guarded `TTS_API_BASE`), local **Piper** (`.onnx` traversal-guarded WAV → MP3 via `-threads 1` FFmpeg), and **Gemini TTS** — with `TTS_FALLBACK_PROVIDER=edge|none`, `GET /api/bot/tts/probe` zero-secret readiness badges, and graceful text-only degradation.
 
 ### Defense-in-Depth Security
-- **Prompt Injection Guard (Cross-Language SSOT)**: Single rule source ([`injection_rules.json`](telegram-voice-bot/bot/injection_rules.json)) compiled into both Python and TypeScript, featuring Unicode NFKC normalization, invisible/bidi character stripping, `<user_message>` delimiters, strict parameter-tampering guards (`server/voiceInputGuard.ts`), and output/log secret redaction (`AIza...`, `ghp_...`, `sk-...`, Telegram bot tokens, `redis://` credentials, PEM private keys).
-- **Backend-Enforced Fail-Closed Security Gate (`server/securityGate.ts`)**: Refuses startup (`exit 1`) on POSIX `.env != 0600`, Git-tracked `.env`, remote/proxied hosts without a 32+ char high-entropy `WEB_API_TOKEN`, or guessable `ALLOWED_USER_IDS=123456`; blocks AI/voice/live routes with `HTTP 403` and locks the UI behind `SecurityGatePanel` until resolved.
+- **Prompt Injection Guard (Cross-Language SSOT)**: Single rule source ([`injection_rules.json`](telegram-voice-bot/bot/injection_rules.json)) compiled into both Python and TypeScript, featuring Unicode NFKC normalization, invisible/bidi character stripping, `<user_message>` delimiters, bounded lower-priority `<operator_persona>` block, strict parameter-tampering guards (`server/voiceInputGuard.ts`), and output/stream/log secret redaction (`AIza...`, `ghp_...`, `sk-...`, Telegram bot tokens, `redis://` credentials, PEM private keys, and system-prompt sentinel blocking).
+- **Backend-Enforced Fail-Closed Security Gate (`server/securityGate.ts`) & OWASP Hardening (`server/owaspHeaders.ts`)**: Refuses startup (`exit 1`) on POSIX `.env != 0600`, Git-tracked `.env`, remote/proxied hosts without a 32+ char high-entropy `WEB_API_TOKEN`, or guessable `ALLOWED_USER_IDS=123456`; enforces strict CSP/HSTS headers, bounded LLM output tokens, and zero-secret config allowlists (`server/runtimeConfigValidation.ts`).
 - **BotGuard, Rate Limiting & Live WebSocket Auth**: Standard `express-rate-limit` across all non-liveness routes, AES-256-GCM IP/UA-bound short-lived tokens, SHA-256 Proof-of-Work challenges, hidden form-field honeypot traps, and **30-second single-use IP-bound tickets** (`POST /api/bot/live-ticket` + `Sec-WebSocket-Protocol` + same-origin check) keeping `GEMINI_API_KEY` strictly server-side.
-- **Default UI Privacy Masking & Zero-Secret Logging**: Masks `ALLOWED_USER_IDS`, chat `ID` input, chat `uid=***` badges, and Redis endpoints (`local-redis` / `remote-redis (masked)`) by default; structured JSON logger recursively redacts credentials.
-- **Operator Baseline**: Review the [Pre-Deployment Security & Operations Checklist](docs/SECURITY_CHECKLIST.md) and [Project TODO & Roadmap](docs/TODO.md).
+- **Default UI Privacy Masking & Zero-Secret Logging**: Masks `ALLOWED_USER_IDS`, chat `ID` input, chat `uid=***` badges, and Redis endpoints (`local-redis` / `remote-redis (masked)`) by default; structured JSON logger & Telegram Bot error ring buffer redact credentials before persistence.
+- **Operator Baseline & Compliance**: Review the [Pre-Deployment Security & Operations Checklist](docs/SECURITY_CHECKLIST.md), [OWASP Web & LLM Security Compliance Matrix](docs/OWASP_SECURITY_COMPLIANCE.md), and [Project TODO & Roadmap](docs/TODO.md).
 
 ### Built-In Observability & Compliance
-- **Endpoints**: `/health` (liveness), `/ready` (cached single-flight readiness), `/metrics` (Prometheus v0.0.4 exposition format), plus live UI telemetry charts.
+- **Endpoints**: `/health` (liveness), `/ready` (cached single-flight readiness), `/metrics` (Prometheus v0.0.4 exposition format including `conversation_persistence_errors_total` and `tts_fallback_total`), `/api/bot/runtime-status` (live Telegram Bot heartbeat & redacted errors), plus live UI telemetry charts.
 - **Tracing**: W3C `traceparent` propagation across HTTP → Queue → Worker → STT/LLM/TTS/FFmpeg.
 - **Supply Chain**: Automated CycloneDX 1.5 SBOM export (`/api/observability/sbom` & release artifacts) and ISO/IEC 27036 governance panel.
 
