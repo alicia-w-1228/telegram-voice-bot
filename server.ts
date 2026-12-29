@@ -53,6 +53,12 @@ import {
   toStrictAudioBuffer,
 } from './server/voiceInputGuard.ts';
 import {
+  buildCspHeader,
+  resolveGeminiMaxOutputTokens,
+  resolveGeminiSttMaxOutputTokens,
+  shouldSendHsts,
+} from './server/owaspHeaders.ts';
+import {
   buildIso27036AuditSnapshot,
   generateProjectSbom,
   loadIso27036GovernanceArtifact,
@@ -592,6 +598,7 @@ async function generateBotReply(
     },
   ];
 
+  const chatMaxOutputTokens = resolveGeminiMaxOutputTokens();
   let lastErr: unknown;
   for (const attempt of attempts) {
     if (attempt.delayMs > 0) {
@@ -605,10 +612,12 @@ async function generateBotReply(
           config: attempt.useLowThinking
             ? {
                 systemInstruction: BOT_SYSTEM_INSTRUCTION,
+                maxOutputTokens: chatMaxOutputTokens,
                 thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
               }
             : {
                 systemInstruction: BOT_SYSTEM_INSTRUCTION,
+                maxOutputTokens: chatMaxOutputTokens,
               },
         }),
         attempt.timeoutMs,
@@ -663,6 +672,7 @@ async function transcribeVoiceAudio(
   const primaryModel = (process.env.GEMINI_MODEL || '').trim() || 'gemini-3.1-flash-lite';
   const fallbackModel = (process.env.GEMINI_FALLBACK_MODEL || '').trim() || 'gemini-4-hydrogen';
   const models = [primaryModel, fallbackModel];
+  const sttMaxOutputTokens = resolveGeminiSttMaxOutputTokens();
   let lastErr: unknown;
 
   for (let i = 0; i < models.length; i += 1) {
@@ -676,6 +686,7 @@ async function transcribeVoiceAudio(
           contents: { parts: promptParts },
           config: {
             systemInstruction: STT_SYSTEM_INSTRUCTION,
+            maxOutputTokens: sttMaxOutputTokens,
           },
         }),
         sttTimeoutMs,
@@ -1537,12 +1548,19 @@ async function createServer() {
   }
 
   const app = express();
+  const isProdMode = process.env.NODE_ENV === 'production' && fileReadable(DIST_DIR);
+  const cspHeaderValue = buildCspHeader(isProdMode);
+  const trustProxyEnabled = process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true';
   app.disable('x-powered-by');
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
+    res.setHeader('Content-Security-Policy', cspHeaderValue);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Permissions-Policy', 'camera=(), geolocation=()');
+    if (shouldSendHsts(req, trustProxyEnabled)) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
     next();
   });
   const startedAtMs = Date.now();
@@ -1557,7 +1575,6 @@ async function createServer() {
   });
 
   // Standard Express rate limiting across all non-liveness routes (authorization, file I/O, SPA, and APIs)
-  const isProdMode = process.env.NODE_ENV === 'production' && fileReadable(DIST_DIR);
   const globalRateLimiter = rateLimit({
     windowMs: 60_000,
     limit: Math.max(
