@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import type { AddressInfo } from 'node:net';
 import { createBotGuardMiddleware, verifyHumanChallenge } from '../../botGuard.js';
 import { createPostDebounceMiddleware } from '../../server/postDebounce.ts';
@@ -14,6 +15,12 @@ describe('POST debounce ordering after BotGuard (Issues #135 & #136)', () => {
     let fakeNow = 10_000;
     const getIp = () => '203.0.113.42';
 
+    const apiLimiter = rateLimit({
+      windowMs: 60_000,
+      limit: 100,
+      standardHeaders: 'draft-7',
+      legacyHeaders: false,
+    });
     const botGuard = createBotGuardMiddleware({
       getClientIp: getIp,
       exemptPaths: ['/challenge', '/challenge/verify'],
@@ -25,8 +32,7 @@ describe('POST debounce ordering after BotGuard (Issues #135 & #136)', () => {
       now: () => fakeNow,
     });
 
-    app.use('/api/bot', botGuard);
-    app.use('/api/bot', postDebounce);
+    app.use('/api/bot', apiLimiter, botGuard, postDebounce);
 
     app.post('/api/bot/challenge', (req, res) => {
       const { challengeId, challengeSignature, powSolution } = req.body as {
