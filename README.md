@@ -1,7 +1,5 @@
 <div align="center">
 
-<img src="docs/assets/hero-banner.jpg" alt="Telegram Voice Bot — Low-Resource AI Voice Assistant" width="100%" />
-
 # Telegram & Web AI Voice Bot
 
 **Production-hardened, resource-adaptive AI voice assistant for Telegram and Browser — runs smoothly on a 1 vCPU / 1 GB RAM VPS and auto-scales up to a 16-bot high-concurrency fleet.**
