@@ -163,3 +163,30 @@ async def test_redis_quota_key_namespaces_additional_bots():
     second_key = fake_client.eval.call_args_list[1].args[2]
     assert first_key.startswith("quota:42:")
     assert second_key.startswith("quota:bot-2:42:")
+
+
+@pytest.mark.asyncio
+async def test_http_client_adapts_pool_limits_and_granular_timeouts(monkeypatch):
+    from bot import http_client
+
+    await http_client.close_client()
+    constrained = SimpleNamespace(mode="constrained_1c1g", bot_workers=2)
+    monkeypatch.setattr(http_client, "ACTIVE_DEPLOYMENT_PROFILE", constrained)
+    lim_small = http_client._build_profile_limits()
+    assert lim_small.max_connections == 10
+    assert lim_small.max_keepalive_connections == 5
+
+    high = SimpleNamespace(mode="high_concurrency", bot_workers=8)
+    monkeypatch.setattr(http_client, "ACTIVE_DEPLOYMENT_PROFILE", high)
+    lim_large = http_client._build_profile_limits()
+    assert lim_large.max_connections == 32
+    assert lim_large.max_keepalive_connections == 16
+
+    client = http_client.get_client(timeout=45.0)
+    try:
+        assert client.timeout.connect == 10.0
+        assert client.timeout.read == 45.0
+        assert client.timeout.write == 30.0
+        assert client.timeout.pool == 10.0
+    finally:
+        await http_client.close_client()

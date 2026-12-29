@@ -1,4 +1,3 @@
-import JSZip from 'jszip';
 import type {
   FileInspection,
   GitHubBranch,
@@ -299,6 +298,7 @@ export async function downloadFilesAsZip(
     currentFile: string;
   }) => void
 ): Promise<{ failedCount: number }> {
+  const { default: JSZip } = await import('jszip');
   const zip = new JSZip();
   const rootFolder = zip.folder(`${repo}-${branch}`);
   const total = filePaths.length;

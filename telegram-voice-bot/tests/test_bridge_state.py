@@ -154,3 +154,16 @@ class TestStateLock:
         state["req_counter"] = 1234
         botstate.save_state(state)
         assert botstate.load_state(DAY)["req_counter"] == 1234
+
+    def test_corrupt_state_file_is_backed_up_before_reset(self, botstate):
+        botstate.STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        botstate.STATE_FILE.write_text("{corrupt-json", encoding="utf-8")
+
+        fresh = botstate.load_state(DAY)
+
+        assert fresh["req_counter"] == 1000
+        backups = list(
+            botstate.STATE_FILE.parent.glob(f"{botstate.STATE_FILE.name}.corrupt.*")
+        )
+        assert len(backups) == 1
+        assert backups[0].read_text(encoding="utf-8") == "{corrupt-json"
