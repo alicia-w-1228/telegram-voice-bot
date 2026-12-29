@@ -29,6 +29,6 @@
 - [x] **3.7** 新增雙端整合與安全測試：`telegram-voice-bot/tests/test_runtime_config_hot_reload.py`（驗證 `< 1s` 熱重載、損毀設定 Fail-Closed、心跳去敏）與 Node `tests/unit/runtime-config.test.ts`（驗證嚴格白名單拒絕 Secret 欄位、防 Prompt Injection 與未授權拒絕）（`完成日期：2026-12-29`）。
 
 ## Phase 4: Verification, Docs & Issue Closure
-- [ ] **4.1** 執行完整雙端測試與靜態分析：`pytest`、`ruff check`、`ruff format --check`、`mypy`、`npm run lint`、`npm run build`、`npm run test:guard`、`npm run test:unit`。
-- [ ] **4.2** 同步更新 `README.md`、`README.zh-TW.md`、`docs/測試覆蓋矩陣.md`、`telegram-voice-bot/Spec_bot_management_web.md`（標註 ADR-01 正式定案）與 `docs/TODO.md`。
-- [ ] **4.3** 建立 PR，通過全部 GitHub Actions / CodeQL / Codacy 檢查後合併至 `main`，並於 GitHub Issues `#22`、`#25`、`#26` 回覆實作與驗證紀錄後結案（OpenSpec archive）。
+- [x] **4.1** 執行完整雙端測試與靜態分析：`pytest`（418 項）、`ruff check`、`ruff format --check`、`mypy`、`bandit`、`lizard`、`npm run lint`、`npm run build`、`npm run test:guard`、`npm run test:unit`（141 項）與 `NODE_ENV=production npm start` 啟動煙霧測試（`完成日期：2026-12-29`）。
+- [x] **4.2** 同步更新 `README.md`、`README.zh-TW.md`、`docs/測試覆蓋矩陣.md`、`telegram-voice-bot/Spec_bot_management_web.md`（標註 ADR-01 正式定案）與 `docs/TODO.md`（`完成日期：2026-12-29`）。
+- [x] **4.3** 建立 PR（#110、#111、#122、#126 與收尾文件 PR），通過全部 GitHub Actions / CodeQL / Codacy 檢查後合併至 `main`，並於 GitHub Issues `#22`、`#25`、`#26` 回覆實作與驗證紀錄後結案（`完成日期：2026-12-29`）。
