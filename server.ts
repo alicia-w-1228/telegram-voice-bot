@@ -1730,9 +1730,14 @@ async function createServer() {
       const host = parsed.hostname || '127.0.0.1';
       const port = parsed.port ? Number.parseInt(parsed.port, 10) : 6379;
       const safePort = Number.isFinite(port) && port > 0 && port <= 65535 ? port : 6379;
-      return { host, port: safePort, label: `${host}:${safePort}` };
+      const isLocal = host === '127.0.0.1' || host === 'localhost' || host === '::1';
+      return {
+        host,
+        port: safePort,
+        label: isLocal ? 'local-redis' : 'remote-redis (masked)',
+      };
     } catch {
-      return { host: '127.0.0.1', port: 6379, label: '127.0.0.1:6379' };
+      return { host: '127.0.0.1', port: 6379, label: 'local-redis' };
     }
   }
 

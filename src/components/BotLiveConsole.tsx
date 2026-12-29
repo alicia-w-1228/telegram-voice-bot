@@ -349,9 +349,17 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   return win.SpeechRecognition || win.webkitSpeechRecognition || null;
 }
 
+function maskUserId(raw: string | number | undefined): string {
+  const s = String(raw ?? '').trim();
+  if (!s) return '***';
+  if (s.length <= 3) return '***';
+  return `***${s.slice(-3)}`;
+}
+
 export function BotLiveConsole() {
   const [status, setStatus] = useState<BotStatus | null>(null);
   const [configForm, setConfigForm] = useState<BotConfig | null>(null);
+  const [showAllowedIds, setShowAllowedIds] = useState(false);
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [failedRecordingUrl, setFailedRecordingUrl] = useState<string | null>(null);
@@ -2234,10 +2242,12 @@ export function BotLiveConsole() {
                   <span className="text-slate-500">ID</span>
                   <input
                     id="bot-user-id"
-                    type="text"
+                    type="password"
+                    autoComplete="off"
+                    placeholder="預設授權"
                     value={userIdInput}
                     onChange={(e) => setUserIdInput(e.target.value)}
-                    className="w-20 h-8 px-2 font-mono text-xs bg-slate-50 border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:bg-white focus:border-blue-600"
+                    className="w-24 h-8 px-2 font-mono text-xs bg-slate-50 border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:bg-white focus:border-blue-600"
                   />
                   <button
                     type="button"
@@ -2379,7 +2389,7 @@ export function BotLiveConsole() {
                     <div className="max-w-[85%] px-4 py-2.5 rounded-2xl rounded-tr-sm bg-slate-900 text-white text-sm space-y-2">
                       <div className="flex items-center justify-between gap-3 text-[11px] font-mono text-slate-300">
                         <span>
-                          {turn.inputMode === 'voice' ? '語音訊息 (STT)' : '文字訊息'} · uid={turn.userId}
+                          {turn.inputMode === 'voice' ? '語音訊息 (STT)' : '文字訊息'} · uid={maskUserId(turn.userId)}
                         </span>
                         {turn.sttMs ? <span className="tabular-nums">STT {turn.sttMs}ms</span> : null}
                       </div>
@@ -2902,11 +2912,21 @@ export function BotLiveConsole() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    ALLOWED_USER_IDS (comma-separated)
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-medium text-slate-700">
+                      ALLOWED_USER_IDS (comma-separated · 預設遮罩保護)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setShowAllowedIds((prev) => !prev)}
+                      className="text-[11px] font-medium text-slate-600 hover:text-blue-700 cursor-pointer"
+                    >
+                      {showAllowedIds ? '隱藏' : '顯示'}
+                    </button>
+                  </div>
                   <input
-                    type="text"
+                    type={showAllowedIds ? 'text' : 'password'}
+                    autoComplete="off"
                     value={configForm.ALLOWED_USER_IDS}
                     onChange={(e) =>
                       setConfigForm({ ...configForm, ALLOWED_USER_IDS: e.target.value })

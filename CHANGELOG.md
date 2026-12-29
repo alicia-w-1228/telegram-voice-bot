@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Changed & Hardened
+- **UI Privacy Masking & Visual User Guide (`src/components/BotLiveConsole.tsx`, `server.ts`, `src/components/SystemResourcesPanel.tsx`, `index.html`, `docs/USER_GUIDE_VISUAL.md`)**:
+  - Masked `ALLOWED_USER_IDS` in Config (password field with explicit show/hide toggle), masked Chat `ID` input (`type="password"`), masked chat bubble `uid` badges (`uid=***` / `***321`), and masked Redis target endpoints (`local-redis` / `remote-redis (masked)`) so screenshots and live sessions never leak user IDs or internal network addresses.
+  - Updated `index.html` title/meta to `Web Voice Bot — AI Voice Assistant Console` and added a sanitized picture-first visual guide (`docs/USER_GUIDE_VISUAL.md`).
 - **CodeQL Security Scanning Remediation (`server.ts`, `server/voiceInputGuard.ts`, `src/services/github/githubUrlAndTreeUtils.ts`, `src/components/LiveVoicePanel.tsx`)**:
   - **Parameter-Tampering Type Confusion (Critical ×4)**: Added strict ingress guards (`toStrictAudioBuffer`, `extractStrictString`, `parseVoiceBase64Buffer`) rejecting tampered strings/arrays/objects and switched audio buffer sizing to `Buffer.byteLength`.
   - **Standard Express Rate Limiting (High)**: Mounted `express-rate-limit` (`globalRateLimiter` and `protectedApiLimiter`) ahead of all non-liveness routes, authorization middlewares (`requireNetworkAuth`, `requireApiGuard`, `botGuardMiddleware`), file downloads, and production SPA `sendFile` fallback.
