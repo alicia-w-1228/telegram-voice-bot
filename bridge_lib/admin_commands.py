@@ -217,6 +217,42 @@ def _check_summary(res: "subprocess.CompletedProcess[str]") -> dict:
     }
 
 
+_ALLOWED_CHECK_ARGS: dict[str, tuple[str, ...]] = {
+    "pytest": ("pytest", "-q", "--cov=bot", "--cov=main"),
+    "ruff": ("ruff", "check", "."),
+    "mypy": ("mypy", "bot/", "main.py", "--ignore-missing-imports"),
+}
+
+
+def _run_python_module(check_key: str, sub_env: dict[str, str], timeout: int) -> dict:
+    args = _ALLOWED_CHECK_ARGS[check_key]
+    try:
+        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
+        res = subprocess.run(  # nosec B603 - fixed allowlisted module argv via sys.executable, shell=False
+            [sys.executable, "-m", *args],
+            check=False,
+            cwd=str(BOT_REPO),
+            env=sub_env,
+            shell=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
+        return _check_summary(res)
+    except FileNotFoundError as exc:
+        return {
+            "exitCode": 127,
+            "output": f"Python executable not found ({sys.executable}): {exc}",
+        }
+    except subprocess.TimeoutExpired:
+        return {
+            "exitCode": 124,
+            "output": f"Command timed out after {timeout}s: {' '.join(args)}",
+        }
+
+
 def cmd_run_tests() -> dict:
     t0 = time.monotonic()
     venv_dir = str(Path(sys.executable).parent)
@@ -226,48 +262,15 @@ def cmd_run_tests() -> dict:
         "PYTHONUTF8": "1",
         "PYTHONIOENCODING": "utf-8",
     }
-    pytest_res = subprocess.run(  # nosec B603 B607 - fixed argv, no user input
-        ["python", "-m", "pytest", "-q", "--cov=bot", "--cov=main"],
-        check=False,
-        cwd=str(BOT_REPO),
-        env=sub_env,
-        shell=False,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=60,
-    )
-    ruff_res = subprocess.run(  # nosec B603 B607 - fixed argv, no user input
-        ["python", "-m", "ruff", "check", "."],
-        check=False,
-        cwd=str(BOT_REPO),
-        env=sub_env,
-        shell=False,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=30,
-    )
-    mypy_res = subprocess.run(  # nosec B603 B607 - fixed argv, no user input
-        ["python", "-m", "mypy", "bot/", "main.py", "--ignore-missing-imports"],
-        check=False,
-        cwd=str(BOT_REPO),
-        env=sub_env,
-        shell=False,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=30,
-    )
+    pytest_summary = _run_python_module("pytest", sub_env, timeout=60)
+    ruff_summary = _run_python_module("ruff", sub_env, timeout=30)
+    mypy_summary = _run_python_module("mypy", sub_env, timeout=30)
     return {
-        "ok": pytest_res.returncode == 0
-        and ruff_res.returncode == 0
-        and mypy_res.returncode == 0,
+        "ok": pytest_summary["exitCode"] == 0
+        and ruff_summary["exitCode"] == 0
+        and mypy_summary["exitCode"] == 0,
         "elapsedMs": round((time.monotonic() - t0) * 1000, 1),
-        "pytest": _check_summary(pytest_res),
-        "ruff": _check_summary(ruff_res),
-        "mypy": _check_summary(mypy_res),
+        "pytest": pytest_summary,
+        "ruff": ruff_summary,
+        "mypy": mypy_summary,
     }

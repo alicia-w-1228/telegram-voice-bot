@@ -370,6 +370,45 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   return win.SpeechRecognition || win.webkitSpeechRecognition || null;
 }
 
+const ALLOWED_AUDIO_MIME_TYPES = new Set([
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/ogg',
+  'audio/webm',
+  'audio/mp4',
+  'audio/x-m4a',
+  'audio/aac',
+  'audio/flac',
+]);
+
+function resolveSafeAudioMime(rawType: string | undefined): string {
+  const base = (rawType ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
+  return ALLOWED_AUDIO_MIME_TYPES.has(base) ? base : 'audio/mpeg';
+}
+
+function toSafeAudioSrc(raw: string | null | undefined): string | undefined {
+  if (!raw || typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (/^data:audio\/(?:mpeg|mp3|wav|ogg|webm|mp4);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      parsed.protocol === 'blob:' &&
+      typeof window !== 'undefined' &&
+      trimmed.startsWith(`blob:${window.location.origin}/`)
+    ) {
+      return parsed.href;
+    }
+  } catch {
+    // Reject malformed or untrusted audio URLs
+  }
+  return undefined;
+}
+
 function maskUserId(raw: string | number | undefined): string {
   const s = String(raw ?? '').trim();
   if (!s) return '***';
@@ -1611,7 +1650,7 @@ export function BotLiveConsole() {
     }
   };
 
-  const handleAudioFileUpload = (event: ChangeEvent<HTMLInputElement>) => {
+  const handleAudioFileUpload = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
@@ -1619,7 +1658,14 @@ export function BotLiveConsole() {
       setStatusError('音訊檔案超過 10 MB 上限，請選擇較短的音訊檔。');
       return;
     }
-    void sendVoiceBlob(file, file.name);
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const safeBlob = new Blob([bytes], { type: resolveSafeAudioMime(file.type) });
+      const safeLabel = file.name.replace(/[^\w.\-\u4e00-\u9fff ]+/g, '_').slice(0, 80) || 'audio';
+      void sendVoiceBlob(safeBlob, safeLabel);
+    } catch {
+      setStatusError('讀取音訊檔案失敗，請確認檔案格式後再試。');
+    }
   };
 
   const handleVerifyHumanChallenge = async (e: FormEvent) => {
@@ -2086,13 +2132,17 @@ export function BotLiveConsole() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            {failedRecordingUrl && (
+            {toSafeAudioSrc(failedRecordingUrl) && (
               <div className="pl-6 space-y-2">
                 <p className="text-xs text-red-700 font-medium">
                   回聽剛剛的錄音（確認麥克風是否有收到聲音）：
                 </p>
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <audio controls src={failedRecordingUrl} className="w-full max-w-md h-8" />
+                  <audio
+                    controls
+                    src={toSafeAudioSrc(failedRecordingUrl)}
+                    className="w-full max-w-md h-8"
+                  />
                   {failedVoicePayload && !sending && (
                     <button
                       type="button"
@@ -2321,8 +2371,12 @@ export function BotLiveConsole() {
                         {turn.sttMs ? <span className="tabular-nums">STT {turn.sttMs}ms</span> : null}
                       </div>
 
-                      {turn.userAudioUrl && (
-                        <audio controls src={turn.userAudioUrl} className="w-full h-8" />
+                      {toSafeAudioSrc(turn.userAudioUrl) && (
+                        <audio
+                          controls
+                          src={toSafeAudioSrc(turn.userAudioUrl)}
+                          className="w-full h-8"
+                        />
                       )}
 
                       <p className="whitespace-pre-wrap leading-relaxed">{turn.userText}</p>
@@ -2363,9 +2417,13 @@ export function BotLiveConsole() {
                         </div>
                       )}
 
-                      {turn.audioUrl && (
+                      {toSafeAudioSrc(turn.audioUrl) && (
                         <div className="pt-1">
-                          <audio controls src={turn.audioUrl} className="w-full h-9" />
+                          <audio
+                            controls
+                            src={toSafeAudioSrc(turn.audioUrl)}
+                            className="w-full h-9"
+                          />
                         </div>
                       )}
 

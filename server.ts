@@ -57,6 +57,7 @@ import {
   resolveGeminiMaxOutputTokens,
   resolveGeminiSttMaxOutputTokens,
   shouldSendHsts,
+  shouldSendXFrameOptionsDeny,
 } from './server/owaspHeaders.ts';
 import {
   probeTtsProviders,
@@ -1075,13 +1076,36 @@ function createAsyncSemaphore(maxPermits: number) {
   };
 }
 
+function trimTrailingSlashes(raw: string): string {
+  let end = raw.length;
+  while (end > 0 && raw.charCodeAt(end - 1) === 47 /* '/' */) {
+    end -= 1;
+  }
+  return end === raw.length ? raw : raw.slice(0, end);
+}
+
 function sanitizeBotId(raw: unknown): string {
-  const cleaned = String(raw ?? '')
-    .trim()
-    .replace(/[^a-zA-Z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .toLowerCase();
-  return cleaned.slice(0, 32) || 'default';
+  const input = String(raw ?? '').trim().slice(0, 128).toLowerCase();
+  let buf = '';
+  let inDisallowedRun = false;
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input[i];
+    const isAllowed =
+      (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch === '_' || ch === '-';
+    if (isAllowed) {
+      buf += ch;
+      inDisallowedRun = false;
+    } else if (!inDisallowedRun) {
+      buf += '-';
+      inDisallowedRun = true;
+    }
+  }
+  let start = 0;
+  let end = buf.length;
+  while (start < end && buf[start] === '-') start += 1;
+  while (end > start && buf[end - 1] === '-') end -= 1;
+  const cleaned = buf.slice(start, end).slice(0, 32);
+  return cleaned || 'default';
 }
 
 function extractBotId(req: express.Request, bodyFallback?: unknown): string {
@@ -1406,6 +1430,7 @@ function enforceNetworkAuth(req: express.Request, res: express.Response): boolea
 
   if (!isDirectLoopbackRequest(req)) {
     res.status(403).json({
+      code: 'server_missing_web_api_token',
       error: 'Forbidden: non-loopback access requires WEB_API_TOKEN to be configured.',
     });
     return false;
@@ -1542,28 +1567,49 @@ async function createServer() {
   const startupGate = getSecurityGateReport();
   if (!startupGate.startupPassed) {
     const startupViolations = startupGate.violations.filter((v) => v.phase === 'startup');
-    logJson('ERROR', 'Startup security gate failed; refusing to start server', {
-      host: configuredHost,
-      violation_ids: startupViolations.map((v) => v.id),
-    });
-    console.error('\n[SECURITY GATE BLOCKED] 系統偵測到未完成的安全必要項目，已拒絕啟動：\n');
-    for (const v of startupViolations) {
-      console.error(`  ✗ [${v.id}] ${v.title}`);
-      console.error(`    原因：${v.reason}`);
-      console.error(`    修正：${v.remediation}\n`);
+    const cloudPreviewGuidanceOnly =
+      isCloudHostedRuntime() &&
+      startupViolations.length > 0 &&
+      startupViolations.every((v) => v.id === 'non_loopback_missing_web_token');
+    if (cloudPreviewGuidanceOnly) {
+      logJson(
+        'WARN',
+        'Cloud runtime started in locked Security Gate guidance mode (WEB_API_TOKEN not yet configured; all /api/* and /metrics remain fail-closed 403)',
+        {
+          host: configuredHost,
+          violation_ids: startupViolations.map((v) => v.id),
+        }
+      );
+      console.warn(
+        '\n[SECURITY GATE LOCKED] 偵測到雲端環境尚未設定 WEB_API_TOKEN：已以鎖定引導模式啟動（所有 /api/* 與 /metrics 均回傳 403 拒絕存取），請於雲端 Secrets 設定 32+ 字元 WEB_API_TOKEN 與 ALLOWED_USER_IDS 後重啟。\n'
+      );
+    } else {
+      logJson('ERROR', 'Startup security gate failed; refusing to start server', {
+        host: configuredHost,
+        violation_ids: startupViolations.map((v) => v.id),
+      });
+      console.error('\n[SECURITY GATE BLOCKED] 系統偵測到未完成的安全必要項目，已拒絕啟動：\n');
+      for (const v of startupViolations) {
+        console.error(`  ✗ [${v.id}] ${v.title}`);
+        console.error(`    原因：${v.reason}`);
+        console.error(`    修正：${v.remediation}\n`);
+      }
+      process.exit(1);
     }
-    process.exit(1);
   }
 
   const app = express();
   const isProdMode = process.env.NODE_ENV === 'production' && fileReadable(DIST_DIR);
-  const cspHeaderValue = buildCspHeader(isProdMode);
+  const cspHeaderValue = buildCspHeader(isProdMode, process.env);
+  const sendXFrameDeny = shouldSendXFrameOptionsDeny(process.env);
   const trustProxyEnabled = process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true';
   app.disable('x-powered-by');
   app.use((req, res, next) => {
     res.setHeader('Content-Security-Policy', cspHeaderValue);
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Frame-Options', 'DENY');
+    if (sendXFrameDeny) {
+      res.setHeader('X-Frame-Options', 'DENY');
+    }
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Permissions-Policy', 'camera=(), geolocation=()');
     if (shouldSendHsts(req, trustProxyEnabled)) {
@@ -3277,7 +3323,7 @@ async function createServer() {
       body.answer !== undefined ||
       body.powSolution !== undefined ||
       body.mode !== undefined;
-    if (!hasProofFields && req.path.replace(/\/+$/, '') === '/api/bot/challenge') {
+    if (!hasProofFields && trimTrailingSlashes(req.path) === '/api/bot/challenge') {
       const challenge = issueHumanChallenge(ip);
       const automatedUa = isAutomatedUserAgent(req.headers['user-agent']);
       res.setHeader('Cache-Control', 'no-store');

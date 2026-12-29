@@ -276,3 +276,49 @@ class TestSensitiveOutputIsMasked:
         assert "123456" not in masked_count([123456])
         # same output for different values/lengths: nothing about the content leaks
         assert masked_count([1]) == masked_count([999999999999])
+
+
+class TestAdminCommands:
+    """Admin CLI helpers must invoke sys.executable (never bare 'python') and handle missing bins."""
+
+    def test_run_tests_uses_sys_executable(self, tmp_path, monkeypatch):
+        captured_cmds: list[list[str]] = []
+
+        class FakeCompleted:
+            returncode = 0
+            stdout = "2 passed in 0.05s"
+            stderr = ""
+
+        def fake_run(cmd, **_kwargs):
+            captured_cmds.append(list(cmd))
+            return FakeCompleted()
+
+        with bridge_import_env(monkeypatch, tmp_path):
+            from bridge_lib import admin_commands
+
+            monkeypatch.setattr(admin_commands.subprocess, "run", fake_run)
+            result = admin_commands.cmd_run_tests()
+        forget_bridge_modules()
+
+        assert len(captured_cmds) == 3
+        assert all(cmd[0] == sys.executable and cmd[1] == "-m" for cmd in captured_cmds)
+        assert [cmd[2] for cmd in captured_cmds] == ["pytest", "ruff", "mypy"]
+        assert result["ok"] is True
+        assert result["pytest"]["exitCode"] == 0
+
+    def test_run_tests_handles_missing_executable_gracefully(
+        self, tmp_path, monkeypatch
+    ):
+        def raise_not_found(*_args, **_kwargs):
+            raise FileNotFoundError("python executable not found")
+
+        with bridge_import_env(monkeypatch, tmp_path):
+            from bridge_lib import admin_commands
+
+            monkeypatch.setattr(admin_commands.subprocess, "run", raise_not_found)
+            result = admin_commands.cmd_run_tests()
+        forget_bridge_modules()
+
+        assert result["ok"] is False
+        assert result["pytest"]["exitCode"] == 127
+        assert "not found" in result["pytest"]["output"].lower()
