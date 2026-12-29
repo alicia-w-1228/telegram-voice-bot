@@ -218,6 +218,7 @@ jobs:
           cd "$SMOKE_ROOT/telegram-voice-bot-${TAG}-linux"
 
           test -f INSTALL.md
+          test -f docs/USER_GUIDE_VISUAL.md
           test -f dist/index.html
           test -x start-linux.sh
           bash -n start-linux.sh

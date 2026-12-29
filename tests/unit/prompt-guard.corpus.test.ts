@@ -108,10 +108,10 @@ describe('masking secrets in what the bot says back', () => {
     assert.ok(out.endsWith('（回覆過長已截斷）'));
   });
 
-  // Known gap found by using realistic data: a Telegram bot token is not in the output masker's
-  // pattern list. Documented rather than hidden; fix = add a pattern, then flip this test.
-  it('KNOWN GAP: a Telegram bot token in a reply is not masked', () => {
+  it('masks a Telegram bot token in a reply', () => {
     const token = fakeSecrets.telegramToken();
-    assert.equal(sanitizeBotOutput(`token: ${token}`).includes(token), true);
+    const out = sanitizeBotOutput(`token: ${token}`);
+    assert.equal(out.includes(token), false);
+    assert.ok(out.includes('REDACTED_TELEGRAM_TOKEN'));
   });
 });

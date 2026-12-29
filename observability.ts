@@ -121,8 +121,10 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
   [/ghp_[0-9A-Za-z]{36}/g, '***REDACTED***'],
   [/github_pat_[0-9A-Za-z_]{20,}/g, '***REDACTED***'],
   [/\bsk-[0-9A-Za-z_-]{20,}\b/g, '***REDACTED***'],
+  [/\b\d{8,10}:[A-Za-z0-9_-]{30,50}\b/g, '***REDACTED***'],
   [/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1***REDACTED***'],
   [/(https?:\/\/[^:\s/]+:)[^@\s/]+@/gi, '$1***REDACTED***@'],
+  [/(rediss?:\/\/[^:\s/]*:)[^@\s/]+@/gi, '$1***REDACTED***@'],
 ];
 
 function redactString(input: string): string {

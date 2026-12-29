@@ -5,16 +5,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-### Changed & Hardened
-- **UI Privacy Masking & Visual User Guide (`src/components/BotLiveConsole.tsx`, `server.ts`, `src/components/SystemResourcesPanel.tsx`, `index.html`, `docs/USER_GUIDE_VISUAL.md`)**:
+## [2.2.0] - 2026-12-29
+
+### Added & Hardened
+- **Audit Gap Closure & Expanded TDD Coverage (`promptGuard.ts`, `observability.ts`, `sbomAndSupplierService.ts`, `tests/unit/bot-guard.test.ts`, `tests/unit/observability.test.ts`)**:
+  - Closed the documented Telegram bot token output-redaction gap in `sanitizeBotOutput()` and added Telegram bot token + `redis://` URL credential redaction to structured JSON logs (`observability.ts`).
+  - Masked Redis endpoint summaries in the Compliance supplier inventory (`local-redis` / `remote-redis (masked)`) and removed the final legacy `RepoFetch` string from `src/App.tsx`.
+  - Added TDD unit test suites for Web BotGuard (`bot-guard.test.ts`: AES-256-GCM tokens, challenges, honeypot quarantine) and Observability (`observability.test.ts`: W3C TraceContext, recursive log redaction, Prometheus exposition), bringing Node unit tests to **127** (and total automated unit tests to **521**).
+- **UI Privacy Masking & Picture-First Visual User Guide (`src/components/BotLiveConsole.tsx`, `server.ts`, `src/components/SystemResourcesPanel.tsx`, `index.html`, `docs/USER_GUIDE_VISUAL.md`)**:
   - Masked `ALLOWED_USER_IDS` in Config (password field with explicit show/hide toggle), masked Chat `ID` input (`type="password"`), masked chat bubble `uid` badges (`uid=***` / `***321`), and masked Redis target endpoints (`local-redis` / `remote-redis (masked)`) so screenshots and live sessions never leak user IDs or internal network addresses.
-  - Updated `index.html` title/meta to `Web Voice Bot — AI Voice Assistant Console` and added a sanitized picture-first visual guide (`docs/USER_GUIDE_VISUAL.md`).
+  - Updated `index.html` title/meta to `Web Voice Bot — AI Voice Assistant Console` and added a sanitized picture-first visual guide (`docs/USER_GUIDE_VISUAL.md`, bundled into both Linux & Windows release archives).
 - **CodeQL Security Scanning Remediation (`server.ts`, `server/voiceInputGuard.ts`, `src/services/github/githubUrlAndTreeUtils.ts`, `src/components/LiveVoicePanel.tsx`)**:
   - **Parameter-Tampering Type Confusion (Critical ×4)**: Added strict ingress guards (`toStrictAudioBuffer`, `extractStrictString`, `parseVoiceBase64Buffer`) rejecting tampered strings/arrays/objects and switched audio buffer sizing to `Buffer.byteLength`.
   - **Standard Express Rate Limiting (High)**: Mounted `express-rate-limit` (`globalRateLimiter` and `protectedApiLimiter`) ahead of all non-liveness routes, authorization middlewares (`requireNetworkAuth`, `requireApiGuard`, `botGuardMiddleware`), file downloads, and production SPA `sendFile` fallback.
   - **Strict GitHub URL Parsing (High)**: Replaced `.includes('github.com')` substring check with dot-free GitHub owner syntax in `parseGitHubUrl()` and strict hostname verification.
-  - **Cryptographic IDs & TDD Coverage**: Replaced `Math.random()` transcript IDs with `crypto.randomUUID()` and added `tests/unit/codeql-hardening.test.ts` (bringing Node unit tests to 119).
-- **Frontend Bundle Lazy-Loading (`src/services/github.ts`)**: Dynamically imports `jszip` only inside `downloadFilesAsZip()`, trimming ~100 KB from the initial Web UI JS bundle.
+  - **Cryptographic IDs & TDD Coverage**: Replaced `Math.random()` transcript IDs with `crypto.randomUUID()` and added `tests/unit/codeql-hardening.test.ts`.
+- **Frontend Bundle Lazy-Loading (`src/services/github.ts`)**: Dynamically imports `jszip` only inside `downloadFilesAsZip()`, trimming ~96 KB from the initial Web UI JS bundle.
 - **Redis Quota & Distributed Lease Accuracy (`telegram-voice-bot/bot/redis_client.py`, `bridge_lib/admin_commands.py`)**:
   - Updated `_QUOTA_SCRIPT` to check `current >= limit` before `INCR` so rejected requests never inflate daily counters.
   - Switched distributed semaphore Lua scripts (`_SEM_ACQUIRE_SCRIPT`, `_SEM_RENEW_SCRIPT`, `_SEM_COUNT_SCRIPT`) to Redis server `TIME` (guarded with `redis.replicate_commands()`) to eliminate cross-node NTP clock skew.

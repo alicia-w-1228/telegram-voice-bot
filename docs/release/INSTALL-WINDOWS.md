@@ -34,7 +34,7 @@
 開啟 PowerShell 進到「下載」資料夾，計算 ZIP 的 SHA-256 指紋：
 
 ```powershell
-Get-FileHash .\telegram-voice-bot-v2.1.0-windows.zip -Algorithm SHA256
+Get-FileHash .\telegram-voice-bot-v2.2.0-windows.zip -Algorithm SHA256
 ```
 
 將輸出的 `Hash` 與官方發布頁的 **`SHA256SUMS.txt`** 內對應欄位比對（大小寫不拘），**完全一致**再解壓縮。
@@ -43,8 +43,8 @@ Get-FileHash .\telegram-voice-bot-v2.1.0-windows.zip -Algorithm SHA256
 
 ## 步驟 3：解壓縮並啟動
 
-1. 對 `telegram-voice-bot-v2.1.0-windows.zip` 按右鍵 → **「全部解壓縮」**（建議解壓到不含空白或過長路徑的位置，例如 `C:\Apps\telegram-voice-bot`）。
-2. 進到解壓縮後的 `telegram-voice-bot-v2.1.0-windows` 資料夾，任選以下一種方式啟動：
+1. 對 `telegram-voice-bot-v2.2.0-windows.zip` 按右鍵 → **「全部解壓縮」**（建議解壓到不含空白或過長路徑的位置，例如 `C:\Apps\telegram-voice-bot`）。
+2. 進到解壓縮後的 `telegram-voice-bot-v2.2.0-windows` 資料夾，任選以下一種方式啟動：
    - **最簡單**：直接點兩下 **`Start-Windows.bat`**
    - **或用 PowerShell**：
      ```powershell
@@ -70,6 +70,7 @@ Get-FileHash .\telegram-voice-bot-v2.1.0-windows.zip -Algorithm SHA256
 
 - **即時通話 Live 分頁**：點選聲線 → 按 **「開始即時語音通話」** → 允許麥克風權限即可直接雙向即時對話（支援隨時插話打斷與雙語字幕）。
 - **Web Bot 分頁**：支援文字聊天、麥克風語音辨識、多輪記憶與 Edge-TTS / Gemini TTS 語音回覆。
+- **圖解操作手冊**：隨附 `docs\USER_GUIDE_VISUAL.md`（看圖就會用，含去敏實機操作截圖）。
 
 隨時可在 PowerShell 執行環境與安全健檢（絕不印出金鑰明文）：
 
@@ -90,7 +91,7 @@ npm run doctor
 
 ## English Quick Steps
 
-1. Verify checksum in PowerShell: `Get-FileHash .\telegram-voice-bot-v2.1.0-windows.zip -Algorithm SHA256` and compare with `SHA256SUMS.txt`.
+1. Verify checksum in PowerShell: `Get-FileHash .\telegram-voice-bot-v2.2.0-windows.zip -Algorithm SHA256` and compare with `SHA256SUMS.txt`.
 2. Extract the ZIP and double-click `Start-Windows.bat` (or run `powershell -NoProfile -ExecutionPolicy Bypass -File .\start-win11.ps1`).
 3. Enter your `GEMINI_API_KEY` (masked input, saved with owner-only NTFS ACL on `.env`) and a mandatory numeric `ALLOWED_USER_IDS` (non-empty, `123456` rejected). The backend Security Gate automatically blocks startup or AI/voice requests if any mandatory security invariant is unmet.
 4. Open `http://localhost:3000` (bound strictly to `127.0.0.1` by default). Run `npm run doctor` anytime for preflight & security diagnostics.
