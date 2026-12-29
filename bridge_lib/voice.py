@@ -19,8 +19,8 @@ from bridge_lib.compat import (
     close_redis,
     create_ffmpeg_semaphore,
     create_tts_semaphore,
-    get_tts_provider,
     req_id_var,
+    synthesize_with_fallback,
 )
 
 # Sample value the capture logger always masks in per-request logs (not a credential).
@@ -97,9 +97,14 @@ def _collect_tts_chunks(results: list[bytes | BaseException]) -> list[bytes]:
 
 
 async def _synthesize_parts(
-    sentences: list[str], provider_name: str, voice_name: str, tts_timeout: float
+    sentences: list[str], config: dict, tts_timeout: float
 ) -> list[bytes]:
-    provider = get_tts_provider(provider_name, voice_name)
+    provider_name = str(config.get("TTS_PROVIDER", "edge"))
+    voice_name = str(config.get("TTS_VOICE", "zh-TW-HsiaoChenNeural"))
+    tts_model = str(config.get("TTS_MODEL", "") or "").strip() or None
+    tts_api_base = str(config.get("TTS_API_BASE", "") or "").strip() or None
+    piper_model_path = str(config.get("PIPER_MODEL_PATH", "") or "").strip() or None
+    fallback_provider = str(config.get("TTS_FALLBACK_PROVIDER", "edge") or "edge")
     frags = _fragments_within_budget(sentences)
 
     tts_sem = create_tts_semaphore(
@@ -113,7 +118,16 @@ async def _synthesize_parts(
         async with tts_sem.acquire(timeout_sec=tts_timeout):
             remaining = max(0.5, tts_timeout - (time.monotonic() - started))
             return await asyncio.wait_for(
-                provider.synthesize(text_frag), timeout=remaining
+                synthesize_with_fallback(
+                    text_frag,
+                    provider_name=provider_name,
+                    voice=voice_name,
+                    fallback_provider=fallback_provider,
+                    model=tts_model,
+                    api_base=tts_api_base,
+                    piper_model_path=piper_model_path,
+                ),
+                timeout=remaining,
             )
 
     results = await asyncio.gather(
@@ -170,9 +184,7 @@ async def synthesize_voice(
     parts: list[bytes] = []
     tts_note = None
     try:
-        parts = await _synthesize_parts(
-            sentences, provider_name, voice_name, tts_timeout
-        )
+        parts = await _synthesize_parts(sentences, config, tts_timeout)
         tts_ms = round((time.monotonic() - t_tts) * 1000, 1)
         log.info(
             "TTS synthesis finished: %d chunk(s) in %.1fms (parallel, max_permits=%d)",

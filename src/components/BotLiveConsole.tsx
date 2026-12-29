@@ -51,6 +51,10 @@ interface BotConfig {
   ALLOWED_USER_IDS: string;
   TTS_PROVIDER: string;
   TTS_VOICE: string;
+  TTS_MODEL?: string;
+  TTS_API_BASE?: string;
+  PIPER_MODEL_PATH?: string;
+  TTS_FALLBACK_PROVIDER?: string;
   BOT_WORKERS: number;
   CONCURRENT_UPDATES: number;
   BOT_QUEUE_MAXSIZE: number;
@@ -59,6 +63,20 @@ interface BotConfig {
   TTS_TIMEOUT_SEC: number;
   FFMPEG_TIMEOUT_SEC: number;
   ZEN_MAX_TOKENS: number;
+}
+
+interface TtsProviderReadiness {
+  available: boolean;
+  reason?: string;
+}
+
+interface TtsProbeReport {
+  checkedAt: string;
+  providers: {
+    edge: TtsProviderReadiness;
+    openai: TtsProviderReadiness;
+    piper: TtsProviderReadiness;
+  };
 }
 
 type RuntimeOs = 'windows' | 'linux';
@@ -375,6 +393,8 @@ export function BotLiveConsole() {
   const [downloadingLauncher, setDownloadingLauncher] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
   const [configSavedNotice, setConfigSavedNotice] = useState<string | null>(null);
+  const [ttsProbe, setTtsProbe] = useState<TtsProbeReport | null>(null);
+  const [probingTts, setProbingTts] = useState(false);
 
   const [activeBotId, setActiveBotId] = useState('default');
   const [newBotName, setNewBotName] = useState('');
@@ -531,8 +551,28 @@ export function BotLiveConsole() {
     }
   }, [activeBotId]);
 
+  const fetchTtsProbe = useCallback(async (piperModelPath?: string) => {
+    setProbingTts(true);
+    try {
+      const qs = piperModelPath
+        ? `?piperModelPath=${encodeURIComponent(piperModelPath)}`
+        : '';
+      const res = await botGuardFetch(`/api/bot/tts/probe${qs}`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = (await res.json()) as TtsProbeReport & { ok?: boolean };
+      if (data.providers) {
+        setTtsProbe(data);
+      }
+    } catch {
+      // Ignore probe failures when backend is restarting
+    } finally {
+      setProbingTts(false);
+    }
+  }, []);
+
   useEffect(() => {
     void fetchStatus();
+    void fetchTtsProbe();
     void loadMicDevices();
     const recovered = VoiceAudioDiagnosticLogger.recoverInterruptedSession();
     if (recovered) {
@@ -2775,10 +2815,53 @@ export function BotLiveConsole() {
           {rightTab === 'config' && configForm && (
             <form onSubmit={handleSaveConfig} className="p-5 space-y-4">
               <p className="text-xs text-slate-500">
-                零停機熱更新設定（Issue #22）。可即時切換台灣中文／英文語音，或將{' '}
-                <code className="font-mono">TTS_PROVIDER</code> 改為{' '}
-                <code className="font-mono">openai</code> 測試無金鑰自動降級純文字保護。
+                零停機熱更新設定（Issue #22 / #25）。可即時切換台灣中文／英文語音、設定 OpenAI / Piper
+                端點與自動備援引擎（<code className="font-mono">TTS_FALLBACK_PROVIDER</code>）。
               </p>
+
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-slate-700">
+                    TTS 引擎即時可用性探測（零金鑰外洩）
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void fetchTtsProbe(configForm.PIPER_MODEL_PATH ?? '')}
+                    disabled={probingTts}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-700 hover:text-blue-800 disabled:opacity-50 cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${probingTts ? 'animate-spin' : ''}`} aria-hidden="true" />
+                    <span>重新探測</span>
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {(['edge', 'openai', 'piper'] as const).map((key) => {
+                    const info = ttsProbe?.providers[key];
+                    const available = info?.available ?? (key === 'edge');
+                    return (
+                      <span
+                        key={key}
+                        title={info?.reason ?? 'ready'}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono border ${
+                          available
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                        }`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            available ? 'bg-emerald-500' : 'bg-amber-500'
+                          }`}
+                        />
+                        <span>{key}</span>
+                        <span className="text-[10px] opacity-80">
+                          {available ? '就緒' : info?.reason ?? '未就緒'}
+                        </span>
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
 
               {configSavedNotice && (
                 <div className="px-3 py-2 bg-emerald-50 border border-emerald-200 rounded-md flex items-center gap-2 text-xs text-emerald-900">
@@ -2828,6 +2911,22 @@ export function BotLiveConsole() {
                 </div>
 
                 <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    TTS_FALLBACK_PROVIDER (#25)
+                  </label>
+                  <select
+                    value={configForm.TTS_FALLBACK_PROVIDER ?? 'edge'}
+                    onChange={(e) =>
+                      setConfigForm({ ...configForm, TTS_FALLBACK_PROVIDER: e.target.value })
+                    }
+                    className="w-full h-9 px-2.5 text-xs font-mono bg-slate-50 border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:bg-white focus:border-blue-600"
+                  >
+                    <option value="edge">edge（主引擎失敗時自動備援）</option>
+                    <option value="none">none（停用備援，直接降級純文字）</option>
+                  </select>
+                </div>
+
+                <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">TTS_VOICE</label>
                   <select
                     value={configForm.TTS_VOICE}
@@ -2840,6 +2939,47 @@ export function BotLiveConsole() {
                       </option>
                     ))}
                   </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    TTS_MODEL (OpenAI)
+                  </label>
+                  <input
+                    type="text"
+                    value={configForm.TTS_MODEL ?? 'tts-1'}
+                    onChange={(e) => setConfigForm({ ...configForm, TTS_MODEL: e.target.value })}
+                    placeholder="tts-1"
+                    className="w-full h-9 px-3 text-xs font-mono bg-slate-50 border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:bg-white focus:border-blue-600"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    TTS_API_BASE (OpenAI 相容端點 · 防 SSRF 驗證)
+                  </label>
+                  <input
+                    type="url"
+                    value={configForm.TTS_API_BASE ?? 'https://api.openai.com/v1'}
+                    onChange={(e) => setConfigForm({ ...configForm, TTS_API_BASE: e.target.value })}
+                    placeholder="https://api.openai.com/v1"
+                    className="w-full h-9 px-3 text-xs font-mono bg-slate-50 border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:bg-white focus:border-blue-600"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    PIPER_MODEL_PATH (離線 .onnx 模型路徑 · 禁路徑遍歷)
+                  </label>
+                  <input
+                    type="text"
+                    value={configForm.PIPER_MODEL_PATH ?? ''}
+                    onChange={(e) =>
+                      setConfigForm({ ...configForm, PIPER_MODEL_PATH: e.target.value })
+                    }
+                    placeholder="/opt/piper-models/zh_CN-huayan-medium.onnx"
+                    className="w-full h-9 px-3 text-xs font-mono bg-slate-50 border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:bg-white focus:border-blue-600"
+                  />
                 </div>
 
                 <div>

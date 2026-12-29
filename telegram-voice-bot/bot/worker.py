@@ -207,20 +207,24 @@ async def _concat_mp3(
     *,
     timeout: float = FFMPEG_TIMEOUT_SEC,
 ) -> bytes:
-    """Concatenate multiple MP3 byte streams into one using ffmpeg.
+    """Concatenate/normalize TTS byte streams (MP3 or Piper RIFF WAV) into one MP3 using ffmpeg.
 
     Limits ffmpeg to a single thread and enforces a hard timeout so a stalled
     subprocess cannot wedge the worker or spike memory on a 1 vCPU host.
     """
-    if len(parts) <= 1:
-        return parts[0] if parts else b""
+    if not parts:
+        return b""
+    has_wav = any(p.startswith(b"RIFF") for p in parts)
+    if len(parts) == 1 and not has_wav:
+        return parts[0]
 
     await asyncio.to_thread(TMP_DIR.mkdir, parents=True, exist_ok=True)
     tmpdir = tempfile.mkdtemp(prefix=f"tts_concat_{uuid.uuid4().hex[:8]}_", dir=TMP_DIR)
     try:
         paths = []
         for i, data in enumerate(parts):
-            path = os.path.join(tmpdir, f"part_{i:03d}.mp3")
+            ext = "wav" if data.startswith(b"RIFF") else "mp3"
+            path = os.path.join(tmpdir, f"part_{i:03d}.{ext}")
             await asyncio.to_thread(_write_bytes, path, data)
             paths.append(path)
 
@@ -269,22 +273,23 @@ async def _concat_mp3(
                         logger.error("ffmpeg subprocess did not exit after kill()")
                 raise
 
-        # Prefer lossless stream copy (-c copy) to avoid CPU-heavy MP3 re-encoding
-        # when all TTS segments share identical codec parameters; fall back to
-        # libmp3lame re-encoding only if stream copy fails or produces empty output.
-        ret = await _run_ffmpeg(["-c", "copy"])
-        if ret == 0 and os.path.exists(out_path):
-            merged = await asyncio.to_thread(_read_bytes, out_path)
-            if merged:
-                return merged
+        if not has_wav:
+            # Prefer lossless stream copy (-c copy) when all segments are MP3.
+            ret = await _run_ffmpeg(["-c", "copy"])
+            if ret == 0 and os.path.exists(out_path):
+                merged = await asyncio.to_thread(_read_bytes, out_path)
+                if merged:
+                    return merged
+            logger.debug(
+                "ffmpeg -c copy concat returned %d; retrying with libmp3lame re-encode",
+                ret,
+            )
 
-        logger.debug(
-            "ffmpeg -c copy concat returned %d; retrying with libmp3lame re-encode",
-            ret,
-        )
         ret = await _run_ffmpeg(["-c:a", "libmp3lame", "-q:a", "4"])
         if ret == 0 and os.path.exists(out_path):
-            return await asyncio.to_thread(_read_bytes, out_path)
+            encoded = await asyncio.to_thread(_read_bytes, out_path)
+            if encoded:
+                return encoded
         logger.warning("ffmpeg concat failed (ret=%d), falling back to first part", ret)
         return parts[0]
     except TimeoutError:
