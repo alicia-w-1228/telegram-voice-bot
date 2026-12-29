@@ -70,6 +70,7 @@ import {
   createAdminRateLimiter,
   isAllowlistChange,
 } from './server/adminAllowlist.ts';
+import { createPostDebounceMiddleware } from './server/postDebounce.ts';
 import {
   probeTtsProviders,
 } from './server/ttsConfigGuard.ts';
@@ -1408,10 +1409,6 @@ function isDirectLoopbackRequest(req: express.Request): boolean {
   return !FORWARDING_HEADERS.some((h) => req.headers[h] !== undefined);
 }
 
-const MAX_WEB_RATE_LIMIT_KEYS = 2000;
-const _webRateLimit = new Map<string, number>();
-let _lastWebRatePruneMs = 0;
-
 /**
  * Network-level access control shared by every non-public route:
  *  - WEB_API_TOKEN configured -> a matching `Authorization: Bearer` token is required, always.
@@ -1441,46 +1438,13 @@ function enforceNetworkAuth(req: express.Request, res: express.Response): boolea
   return true;
 }
 
-/** Guard for auxiliary routes (metrics, observability, compliance, downloads). */
+/** Guard for protected routes (API, metrics, observability, compliance, downloads). */
 function requireNetworkAuth(
   req: express.Request,
   res: express.Response,
   next: express.NextFunction
 ): void {
   if (enforceNetworkAuth(req, res)) next();
-}
-
-function requireApiGuard(
-  req: express.Request,
-  res: express.Response,
-  next: express.NextFunction
-): void {
-  if (!enforceNetworkAuth(req, res)) return;
-
-  if (req.method === 'POST') {
-    const key = `${getClientIp(req)}:${req.path}`;
-    const now = Date.now();
-    const last = _webRateLimit.get(key) ?? 0;
-    if (now - last < 800) {
-      res.status(429).json({ error: 'Too many requests, please wait.' });
-      return;
-    }
-    if (_webRateLimit.size > 1000 && now - _lastWebRatePruneMs >= 10_000) {
-      _lastWebRatePruneMs = now;
-      for (const [k, ts] of _webRateLimit.entries()) {
-        if (now - ts > 60_000) _webRateLimit.delete(k);
-      }
-    }
-    if (_webRateLimit.has(key)) {
-      _webRateLimit.delete(key);
-    } else if (_webRateLimit.size >= MAX_WEB_RATE_LIMIT_KEYS) {
-      const oldestKey = _webRateLimit.keys().next().value;
-      if (oldestKey !== undefined) _webRateLimit.delete(oldestKey);
-    }
-    _webRateLimit.set(key, now);
-  }
-
-  next();
 }
 
 function verifyOptionalAdminToken(req: express.Request, res: express.Response): boolean {
@@ -3028,7 +2992,7 @@ async function createServer() {
     );
   });
 
-  app.use('/api/bot', protectedApiLimiter, requireApiGuard);
+  app.use('/api/bot', protectedApiLimiter, requireNetworkAuth);
   // Scope the 25 MB JSON payload cap exclusively to base64 voice uploads; keep all other JSON routes tight (256 KB).
   app.use('/api/bot/voice', express.json({ limit: '25mb' }));
   app.use(express.json({ limit: '256kb' }));
@@ -3081,7 +3045,11 @@ async function createServer() {
       });
     },
   });
-  app.use('/api/bot', botGuardMiddleware);
+  const postDebounceMiddleware = createPostDebounceMiddleware(getClientIp, {
+    windowMs: 800,
+    exemptPaths: ['/challenge', '/challenge/verify'],
+  });
+  app.use('/api/bot', botGuardMiddleware, postDebounceMiddleware);
 
   // Runtime backend security gate: blocks AI chat, voice uploads, and Live Voice unless all mandatory invariants pass
   const requireSecurityGate: express.RequestHandler = (req, res, next) => {

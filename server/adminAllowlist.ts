@@ -19,6 +19,7 @@ export function isAllowlistChange(body: Record<string, unknown>): boolean {
  * brute-forcing `ADMIN_API_TOKEN`.
  */
 export function createAdminRateLimiter(
+  // eslint-disable-next-line no-unused-vars
   getClientIp: (req: Request) => string,
   options: { limit?: number; windowMs?: number } = {}
 ): RequestHandler {
