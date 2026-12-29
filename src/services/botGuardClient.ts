@@ -8,6 +8,8 @@
  *   and `/api/bot/challenge/verify`.
  */
 
+import { apiFetch } from './apiAuth';
+
 export interface ServerChallengePayload {
   challengeId: string;
   question: string;
@@ -192,7 +194,7 @@ async function performPowHandshake(
 ): Promise<string | null> {
   let challenge = existingChallenge;
   if (!challenge || !challenge.powNonce || !challenge.challengeSignature) {
-    const chRes = await fetch('/api/bot/challenge', { cache: 'no-store' });
+    const chRes = await apiFetch('/api/bot/challenge', { cache: 'no-store' });
     if (!chRes.ok) return null;
     const chData = (await chRes.json()) as { ok?: boolean; challenge?: ServerChallengePayload };
     if (!chData.ok || !chData.challenge) return null;
@@ -204,7 +206,7 @@ async function performPowHandshake(
   const powSolution = await solvePowChallenge(challenge.challengeId, challenge.powNonce, difficulty);
   if (!powSolution) return null;
 
-  const verifyRes = await fetch('/api/bot/challenge', {
+  const verifyRes = await apiFetch('/api/bot/challenge', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -289,7 +291,7 @@ export async function botGuardFetch(
     };
   };
 
-  const firstRes = await fetch(input, buildInit());
+  const firstRes = await apiFetch(input, buildInit());
   if (firstRes.status !== 403) {
     return firstRes;
   }
@@ -315,7 +317,7 @@ export async function botGuardFetch(
   ) {
     const refreshed = await ensureBotGuardToken(true, payload.challenge);
     if (refreshed) {
-      return fetch(input, buildInit());
+      return apiFetch(input, buildInit());
     }
   }
 

@@ -7,10 +7,33 @@ const MAX_OUTPUT_TOKENS = 4096;
 const DEFAULT_CHAT_OUTPUT_TOKENS = 1024;
 const DEFAULT_STT_OUTPUT_TOKENS = 512;
 
-export function buildCspHeader(isProdMode: boolean): string {
+const SAFE_CSP_SOURCE_RE =
+  /^(?:'none'|'self'|https:\/\/(?:\*\.)?[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*(?::\d{1,5})?)$/;
+
+export function resolveFrameAncestors(env: NodeJS.ProcessEnv = process.env): string {
+  const raw = (env.CSP_FRAME_ANCESTORS ?? '').trim();
+  if (!raw) return "'none'";
+  const tokens = raw
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter((t) => SAFE_CSP_SOURCE_RE.test(t));
+  if (tokens.length === 0) return "'none'";
+  if (tokens.includes("'none'")) return "'none'";
+  return tokens.join(' ');
+}
+
+export function shouldSendXFrameOptionsDeny(env: NodeJS.ProcessEnv = process.env): boolean {
+  return resolveFrameAncestors(env) === "'none'";
+}
+
+export function buildCspHeader(
+  isProdMode: boolean,
+  env: NodeJS.ProcessEnv = process.env
+): string {
   const scriptSrc = isProdMode
     ? "script-src 'self'"
     : "script-src 'self' 'unsafe-inline' 'unsafe-eval'";
+  const frameAncestors = resolveFrameAncestors(env);
   const directives = [
     "default-src 'self'",
     scriptSrc,
@@ -21,7 +44,7 @@ export function buildCspHeader(isProdMode: boolean): string {
     "connect-src 'self' ws: wss: https://api.github.com https://raw.githubusercontent.com",
     "worker-src 'self' blob:",
     "object-src 'none'",
-    "frame-ancestors 'none'",
+    `frame-ancestors ${frameAncestors}`,
     "base-uri 'self'",
     "form-action 'self'",
   ];
