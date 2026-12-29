@@ -299,7 +299,17 @@ export function buildSupplierRiskInventory(): SupplierInventoryItem[] {
       dataExposure: '使用者配額計數鍵值與短效資源租約（不含對話內容）',
       configured: Boolean((process.env.REDIS_URL || 'redis://127.0.0.1:6379/0').trim()),
       credentialEnvNames: ['REDIS_URL'],
-      endpointSummary: sanitizeUrlHostOnly(process.env.REDIS_URL, 'redis://127.0.0.1:6379'),
+      endpointSummary: (() => {
+        const raw = (process.env.REDIS_URL || 'redis://127.0.0.1:6379/0').trim();
+        try {
+          const h = new URL(raw).hostname.toLowerCase();
+          return h === '127.0.0.1' || h === 'localhost' || h === '::1'
+            ? 'local-redis'
+            : 'remote-redis (masked)';
+        } catch {
+          return 'local-redis';
+        }
+      })(),
       slaRequirement: 'Fail-Open 容錯降級；憑證外洩 24h 內輪換',
       offboardingAction: '輪換 Redis ACL 密碼並清除專案 keyspace',
       controls: ['連線失敗自動 Fail-Open', 'URL 內嵌密碼日誌遮罩', '租約 TTL 自動釋放'],

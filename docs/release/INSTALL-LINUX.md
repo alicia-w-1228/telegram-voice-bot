@@ -31,21 +31,21 @@ sudo apt update && sudo apt install -y python3 python3-venv ffmpeg curl
 
 ## 步驟 2：驗證下載檔案的 SHA-256（防竄改）
 
-將 `telegram-voice-bot-v2.1.0-linux.tar.gz` 與 `SHA256SUMS.txt` 放在同一個資料夾，執行：
+將 `telegram-voice-bot-v2.2.0-linux.tar.gz` 與 `SHA256SUMS.txt` 放在同一個資料夾，執行：
 
 ```bash
 sha256sum -c SHA256SUMS.txt --ignore-missing
 ```
 
-看到 `telegram-voice-bot-v2.1.0-linux.tar.gz: OK` 代表檔案完整無竄改。
+看到 `telegram-voice-bot-v2.2.0-linux.tar.gz: OK` 代表檔案完整無竄改。
 
 ---
 
 ## 步驟 3：解壓縮並啟動
 
 ```bash
-tar -xzf telegram-voice-bot-v2.1.0-linux.tar.gz
-cd telegram-voice-bot-v2.1.0-linux
+tar -xzf telegram-voice-bot-v2.2.0-linux.tar.gz
+cd telegram-voice-bot-v2.2.0-linux
 chmod +x ./start-linux.sh
 ./start-linux.sh
 ```
@@ -69,6 +69,7 @@ chmod +x ./start-linux.sh
 
 - **即時通話 Live 分頁**：點選聲線 → 按 **「開始即時語音通話」** → 允許麥克風權限即可直接雙向即時對話（支援隨時插話打斷與雙語字幕）。
 - **Web Bot 分頁**：支援文字聊天、麥克風語音辨識、多輪記憶與 Edge-TTS / Gemini TTS 語音回覆。
+- **圖解操作手冊**：隨附 `docs/USER_GUIDE_VISUAL.md`（看圖就會用，含去敏實機操作截圖）。
 
 隨時可執行環境與安全健檢（絕不印出金鑰明文）：
 
@@ -93,8 +94,8 @@ npm run doctor
 1. Verify checksum: `sha256sum -c SHA256SUMS.txt --ignore-missing`
 2. Extract & run:
    ```bash
-   tar -xzf telegram-voice-bot-v2.1.0-linux.tar.gz
-   cd telegram-voice-bot-v2.1.0-linux
+   tar -xzf telegram-voice-bot-v2.2.0-linux.tar.gz
+   cd telegram-voice-bot-v2.2.0-linux
    chmod +x ./start-linux.sh && ./start-linux.sh
    ```
 3. Enter your `GEMINI_API_KEY` (masked input, saved with `chmod 600 .env`) and a mandatory numeric `ALLOWED_USER_IDS` (non-empty, `123456` rejected). The backend Security Gate automatically blocks startup or AI/voice requests if any mandatory security invariant is unmet.

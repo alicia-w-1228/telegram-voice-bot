@@ -995,8 +995,8 @@ export default function App() {
                       How repository fetching works
                     </h2>
                     <p className="mt-1 text-sm text-slate-600">
-                      RepoFetch queries the GitHub Git Trees API directly from your browser without
-                      cloning git history.
+                      Web Voice Bot Explorer queries the GitHub Git Trees API directly from your
+                      browser without cloning git history.
                     </p>
 
                     <ol className="mt-6 divide-y divide-slate-100">

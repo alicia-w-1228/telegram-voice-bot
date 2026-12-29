@@ -97,6 +97,7 @@ const OUTPUT_SECRET_PATTERNS: Array<[RegExp, string]> = [
   [/ghp_[0-9A-Za-z]{36}/g, '***REDACTED_GH_TOKEN***'],
   [/github_pat_[0-9A-Za-z_]{20,}/g, '***REDACTED_GH_TOKEN***'],
   [/\bsk-[0-9A-Za-z_-]{20,}\b/g, '***REDACTED_SECRET***'],
+  [/\b\d{8,10}:[A-Za-z0-9_-]{30,50}\b/g, '***REDACTED_TELEGRAM_TOKEN***'],
   [
     /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/g,
     '***REDACTED_PRIVATE_KEY***',
