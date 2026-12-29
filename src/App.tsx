@@ -13,13 +13,15 @@ import {
   X,
 } from 'lucide-react';
 import { ApiTokenPrompt } from './components/ApiTokenPrompt';
-import { BotLiveConsole } from './components/BotLiveConsole';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FileInspector } from './components/FileInspector';
 import { FileTree } from './components/FileTree';
 import { SecurityGatePanel, type SecurityGateStatus } from './components/SecurityGatePanel';
 import { TopBar, type WorkspaceTab } from './components/TopBar';
 
+const BotLiveConsole = lazy(() =>
+  import('./components/BotLiveConsole').then((m) => ({ default: m.BotLiveConsole }))
+);
 const LiveVoicePanel = lazy(() =>
   import('./components/LiveVoicePanel').then((m) => ({ default: m.LiveVoicePanel }))
 );

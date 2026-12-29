@@ -47,6 +47,7 @@ import {
   resolveLiveModel,
 } from './server/live/geminiLiveProxy.ts';
 import { evaluateSecurityGate } from './server/securityGate.ts';
+import { isCloudHostedRuntime, resolveListenHost } from './server/runtimeHost.mjs';
 import {
   extractStrictString,
   parseVoiceBase64Buffer,
@@ -1397,14 +1398,6 @@ function isDirectLoopbackRequest(req: express.Request): boolean {
   return !FORWARDING_HEADERS.some((h) => req.headers[h] !== undefined);
 }
 
-function isCloudHostedRuntime(): boolean {
-  return Boolean(
-    process.env.K_SERVICE ||
-      process.env.CLOUD_RUN_JOB ||
-      (process.env.APP_URL && /\.(?:run\.app|aistudio\.google\.com)/i.test(process.env.APP_URL))
-  );
-}
-
 const MAX_WEB_RATE_LIMIT_KEYS = 2000;
 const _webRateLimit = new Map<string, number>();
 let _lastWebRatePruneMs = 0;
@@ -1556,7 +1549,7 @@ function enforceBotGuard(
 }
 
 async function createServer() {
-  const configuredHost = process.env.HOST || (isCloudHostedRuntime() ? '0.0.0.0' : '127.0.0.1');
+  const configuredHost = resolveListenHost(process.env);
   const getSecurityGateReport = () =>
     evaluateSecurityGate({
       host: configuredHost,
@@ -3168,7 +3161,7 @@ async function createServer() {
   app.get('/api/bot/status', async (_req, res) => {
     const keyCheck = inspectGeminiKeyConfig();
     const nodeMajor = Number.parseInt(process.versions.node.split('.')[0], 10);
-    const nodeOk = Number.isFinite(nodeMajor) && nodeMajor >= 20;
+    const nodeOk = Number.isFinite(nodeMajor) && nodeMajor >= 22;
     const hostOs = process.platform === 'win32' ? 'windows' : 'linux';
     const gitHookConfigured = fileReadable(path.resolve(__dirname, '.githooks', 'pre-commit'));
     const envGitignored = fileReadable(path.resolve(__dirname, '.gitignore'));

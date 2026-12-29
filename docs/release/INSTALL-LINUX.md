@@ -104,13 +104,13 @@ npm run doctor
 | 現象／錯誤識別碼 | 原因 | 修正方式 |
 |---|---|---|
 | `env_file_permissions`（啟動直接退出） | `.env` 權限過寬（同主機其他帳號可讀） | 執行 `chmod 600 .env` 後重新啟動 |
-| `non_loopback_missing_web_token` 或 `trust_proxy_missing_web_token` | `HOST` 不是 `127.0.0.1` 或設了 `TRUST_PROXY=1`，但沒有 32 字元以上高強度 `WEB_API_TOKEN` | 本機使用請改回 `HOST=127.0.0.1` 並留空 `TRUST_PROXY`；遠端部署請先產生高強度 Token：`openssl rand -hex 24` 填入 `WEB_API_TOKEN` |
-| `allowed_user_ids_missing` 或 `allowed_user_ids_banned_default` | 未填 `ALLOWED_USER_IDS` 或使用了禁用範例值 `123456` | 在 `.env` 填入自己的純數字 ID（可多個，以逗號分隔），並重新啟動 |
+| `non_loopback_missing_web_token` 或 `trust_proxy_missing_web_token` | `HOST` 不是 `127.0.0.1` 或設了 `TRUST_PROXY=1`，但沒有 32 字元以上高強度 `WEB_API_TOKEN` | 本機使用請改回 `HOST=127.0.0.1` 並留空 `TRUST_PROXY`；遠端或雲端部署請執行 `openssl rand -hex 32` 產生自訂隨機密碼，寫入 `.env` 或雲端平台 Secrets 的 `WEB_API_TOKEN`（這不是 Telegram 或 Gemini 金鑰） |
+| `allowed_user_ids_missing` 或 `allowed_user_ids_banned_default` | 未填 `ALLOWED_USER_IDS` 或使用了禁用範例值 `123456` | 在 `.env`（或雲端 Secrets）填入自己的純數字 ID 或自訂正整數（可多個，以逗號分隔），並重新啟動 |
 | `HTTP 403`（開本機網頁就被擋） | 系統 Proxy 把 `localhost` 繞到外部代理，附加了 `X-Forwarded-For` | 將 `localhost,127.0.0.1` 加入系統代理例外清單 |
 | `Port 3000` 已被佔用 | 本機其他服務正在使用 3000 埠 | 在 `.env` 設定 `PORT=3001`（維持 `HOST=127.0.0.1`）後重啟 |
 | `esbuild` 執行檔缺失錯誤 | 手動跑了 `npm ci --ignore-scripts` 但漏了重建 `esbuild` | 執行 `npm rebuild esbuild` 後重啟 |
 
-> 若計畫將系統**對外公開部署**，請務必先完整核對隨附的 `docs/SECURITY_CHECKLIST.md`（強制 HTTPS 反向代理、防火牆只開 443、不對外暴露 Redis 6379 與指標 9090）。
+> 若計畫將系統**對外公開或部署到雲端（AI Studio / Cloud Run 等）**，雲端環境不需要建立 `.env` 檔案，請直接於平台 Secrets 設定 `GEMINI_API_KEY`、`WEB_API_TOKEN`（`openssl rand -hex 32`）與 `ALLOWED_USER_IDS`（禁 `123456`），並先完整核對隨附的 `docs/SECURITY_CHECKLIST.md`（強制 HTTPS 反向代理、防火牆只開 443、不對外暴露 Redis 6379 與指標 9090）。
 
 ---
 

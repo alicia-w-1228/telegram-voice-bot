@@ -34,10 +34,11 @@ chmod 600 .env 2>/dev/null || true
 chmod 700 "${STATE_DIR:-$HOME/.local/state/web-voice-bot}" 2>/dev/null || true
 ```
 
-- [ ] `.env` permissions are `0600` and owned exclusively by the dedicated runtime user.
+- [ ] `.env` permissions are `0600` and owned exclusively by the dedicated runtime user (on managed cloud platforms like AI Studio / Cloud Run, inject variables via platform **Secrets / Env Vars** instead — no `.env` file is required).
 - [ ] Runtime process executes under a **non-root user** (via the provided `Dockerfile` or `telegram-voice-bot/deploy/*.service` systemd sandboxing units).
-- [ ] `ALLOWED_USER_IDS` is explicitly configured (empty defaults to deny-all).
-- [ ] `WEB_API_TOKEN` (and `ADMIN_API_TOKEN` for admin endpoints) are set with high-entropy random values (`openssl rand -hex 32`) whenever accessed beyond direct loopback.
+- [ ] `ALLOWED_USER_IDS` is explicitly configured with your own numeric Telegram ID or custom positive integer (empty defaults to deny-all; `123456` is rejected).
+- [ ] `WEB_API_TOKEN` (and `ADMIN_API_TOKEN` for admin endpoints) are set with self-generated high-entropy random values (`openssl rand -hex 32` — **not** your Telegram or Gemini key) whenever accessed beyond direct loopback.
+- [ ] `CSP_FRAME_ANCESTORS` remains unset (`'none'` + `X-Frame-Options: DENY`) unless explicitly required by a trusted iframe preview host such as `https://aistudio.google.com`.
 
 ---
 

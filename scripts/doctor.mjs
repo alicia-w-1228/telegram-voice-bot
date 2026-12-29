@@ -10,6 +10,11 @@ import fs from 'fs';
 import net from 'net';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import {
+  isCloudHostedRuntime,
+  isLoopbackHost,
+  resolveListenHost,
+} from '../server/runtimeHost.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -88,22 +93,77 @@ function resolvePythonBin() {
   return IS_WIN ? 'python' : 'python3';
 }
 
-function checkPortAvailable(port) {
+function checkPortAvailable(port, hostAddr) {
   return new Promise((resolve) => {
     const srv = net.createServer();
-    srv.once('error', () => resolve(false));
-    srv.once('listening', () => {
-      srv.close(() => resolve(true));
+    srv.once('error', () => {
+      resolve(false);
     });
-    srv.listen(port, '127.0.0.1');
+    srv.once('listening', () => {
+      srv.close(() => {
+        resolve(true);
+      });
+    });
+    srv.listen({ port, host: hostAddr, exclusive: true });
   });
 }
 
+function inspectOptionalPythonDeps(pyBin) {
+  const probeScript =
+    'import importlib.util, json; mods = ["redis", "edge_tts", "dotenv", "httpx", "telegram", "faster_whisper", "pytest"]; print(json.dumps([m for m in mods if importlib.util.find_spec(m) is None]))';
+  const depCheck = runCmd(pyBin, ['-c', probeScript]);
+  if (depCheck.status !== 0) {
+    warn(
+      '選用 Python 套件檢測失敗',
+      'Web / Gemini Live 即時通話仍可運作，但無法驗證本機 Python 橋接與 Telegram Bot 相依套件',
+      IS_WIN
+        ? '執行 powershell -NoProfile -ExecutionPolicy Bypass -File .\\start-win11.ps1 自動建立虛擬環境'
+        : '執行 ./start-linux.sh 自動建立虛擬環境'
+    );
+    return;
+  }
+  let missing = [];
+  try {
+    const parsed = JSON.parse(depCheck.stdout.trim());
+    if (Array.isArray(parsed)) {
+      missing = parsed.filter((item) => typeof item === 'string');
+    }
+  } catch {
+    missing = ['unknown'];
+  }
+
+  if (missing.length === 0) {
+    pass('選用 Python 語音與 Bot 套件', 'redis / edge-tts / dotenv / httpx / telegram / faster-whisper / pytest 皆可用');
+    return;
+  }
+
+  const bridgeMissing = missing.filter((m) => ['redis', 'edge_tts', 'dotenv', 'httpx'].includes(m));
+  const botExtraMissing = missing.filter((m) => ['telegram', 'faster_whisper', 'pytest'].includes(m));
+  const details = [];
+  if (bridgeMissing.length > 0) {
+    details.push(`橋接選用缺失：${bridgeMissing.join(', ')}（bot_bridge 會 fail-open 降級，一般 MP3/Edge-TTS 回覆受影響）`);
+  }
+  if (botExtraMissing.length > 0) {
+    details.push(`Telegram Bot / 本機 STT / 測試選用缺失：${botExtraMissing.join(', ')}`);
+  }
+  warn(
+    '選用 Python 套件部分缺失（不影響 Web / Gemini Live）',
+    details.join('；'),
+    IS_WIN
+      ? '若需使用 Telegram Bot 或本機 Edge-TTS，請執行 .\\start-win11.ps1 建立虛擬環境'
+      : '若需使用 Telegram Bot 或本機 Edge-TTS，請執行 ./start-linux.sh 建立虛擬環境'
+  );
+}
+
 async function main() {
+  const cloudRuntime = isCloudHostedRuntime(process.env);
   console.log('');
   console.log('=== Web Voice Bot 環境與安全防呆檢查 (npm run doctor) ===');
-  console.log(`作業系統：${IS_WIN ? 'Windows' : process.platform} (${process.arch})`);
+  console.log(
+    `作業系統：${IS_WIN ? 'Windows' : process.platform} (${process.arch})${cloudRuntime ? ' [雲端託管模式]' : ''}`
+  );
   console.log('');
+  console.log('--- [必備] Web / Gemini Live 核心執行環境 ---');
 
   // 1. Node.js >= 22
   const nodeMajor = Number.parseInt(process.versions.node.split('.')[0], 10);
@@ -124,73 +184,32 @@ async function main() {
     fail('找不到 node_modules', '尚未安裝前端與伺服器套件', '請執行：npm ci --ignore-scripts && npm rebuild esbuild');
   }
 
-  // 3. Python >= 3.11 & venv packages
-  const pyBin = resolvePythonBin();
-  const pyVer = runCmd(pyBin, ['-c', 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}")']);
-  if (pyVer.status === 0 && pyVer.stdout.trim()) {
-    const verStr = pyVer.stdout.trim();
-    const [maj, min] = verStr.split('.').map((n) => Number.parseInt(n, 10));
-    if (maj > 3 || (maj === 3 && min >= 11)) {
-      pass('Python 執行環境', `${verStr} (${pyBin})`);
-    } else {
-      fail('Python 版本過舊', `目前 ${verStr}，需 Python 3.11+`, '請安裝 Python 3.11 以上版本');
-    }
-
-    const depCheck = runCmd(pyBin, ['-c', 'import redis, edge_tts, dotenv, httpx; print("OK")']);
-    if (depCheck.status === 0 && depCheck.stdout.includes('OK')) {
-      pass('Python 核心相依套件', 'redis / edge-tts / python-dotenv / httpx 皆可用');
-    } else {
-      fail(
-        'Python 核心相依套件缺失',
-        '缺少 redis / edge-tts / dotenv / httpx 等套件',
-        IS_WIN
-          ? '執行 powershell -NoProfile -ExecutionPolicy Bypass -File .\\start-win11.ps1 自動建立虛擬環境'
-          : '執行 ./start-linux.sh 自動建立虛擬環境'
-      );
-    }
-  } else {
-    fail(
-      '找不到 Python 3.11+',
-      pyVer.error?.message || pyVer.stderr?.trim() || '無法執行 python',
-      IS_WIN
-        ? '請安裝 Python 3.11+ 並勾選 Add python.exe to PATH'
-        : 'sudo apt update && sudo apt install -y python3 python3-venv'
-    );
-  }
-
-  // 4. ffmpeg
-  const ff = runCmd('ffmpeg', ['-version']);
-  if (ff.status === 0) {
-    const firstLine = (ff.stdout || '').split(/\r?\n/)[0] || 'available';
-    pass('ffmpeg 音訊引擎', firstLine.slice(0, 64));
-  } else {
-    warn(
-      '找不到 ffmpeg',
-      '純文字對話與「即時通話 Live」仍可用，但一般語音訊息轉檔與 MP3 回覆會失敗',
-      IS_WIN
-        ? 'winget install Gyan.FFmpeg（裝完後請重開終端機）'
-        : 'sudo apt update && sudo apt install -y ffmpeg'
-    );
-  }
-
-  // 5. .env, GEMINI_API_KEY, ALLOWED_USER_IDS & HOST exposure check (never prints secrets!)
+  // 3. .env, GEMINI_API_KEY, ALLOWED_USER_IDS & HOST exposure check (never prints secrets!)
   const envPath = path.join(ROOT, '.env');
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- fixed repo-root .env path resolved from __dirname
+  const envExists = fs.existsSync(envPath); // nosemgrep
   const envMap = parseEnvFile(envPath);
-  const apiKey = (process.env.GEMINI_API_KEY || envMap.GEMINI_API_KEY || '').trim();
+  const apiKey = (process.env.GEMINI_API_KEY ?? envMap.GEMINI_API_KEY ?? '').trim();
 
   if (!apiKey) {
     fail(
       'GEMINI_API_KEY 未設定',
-      fs.existsSync(envPath) ? '.env 存在但 GEMINI_API_KEY 為空' : '找不到 .env 檔案',
-      IS_WIN
-        ? '執行 .\\start-win11.ps1 依畫面提示隱藏輸入金鑰（至 https://aistudio.google.com/apikey 免費申請）'
-        : '執行 ./start-linux.sh 依畫面提示隱藏輸入金鑰（至 https://aistudio.google.com/apikey 免費申請）'
+      cloudRuntime
+        ? '雲端環境變數 / Secrets 尚未注入 GEMINI_API_KEY'
+        : envExists
+          ? '.env 存在但 GEMINI_API_KEY 為空'
+          : '找不到 .env 檔案',
+      cloudRuntime
+        ? '請在 AI Studio / Cloud Run Secrets 設定 GEMINI_API_KEY（不需要建立 .env 檔）'
+        : IS_WIN
+          ? '執行 .\\start-win11.ps1 依畫面提示隱藏輸入金鑰（至 https://aistudio.google.com/apikey 免費申請）'
+          : '執行 ./start-linux.sh 依畫面提示隱藏輸入金鑰（至 https://aistudio.google.com/apikey 免費申請）'
     );
   } else if (PLACEHOLDER_RE.test(apiKey)) {
     fail(
       'GEMINI_API_KEY 仍是範例佔位字',
       '尚未替換成真實的 Gemini API Key',
-      '請編輯 .env 或重新執行啟動腳本，填入在 https://aistudio.google.com/apikey 取得的金鑰'
+      '請在雲端 Secrets 或本機 .env 填入 https://aistudio.google.com/apikey 取得的金鑰'
     );
   } else if (/\s/.test(apiKey) || apiKey.length < 20) {
     fail(
@@ -202,9 +221,10 @@ async function main() {
     pass('GEMINI_API_KEY 格式檢查', '已設定且非範例佔位字（已遮罩不顯示）');
   }
 
-  // 5a. POSIX .env permission enforcement (must be 0600 or stricter)
-  if (!IS_WIN && fs.existsSync(envPath)) {
-    const stat = fs.statSync(envPath);
+  // 3a. POSIX .env permission enforcement (must be 0600 or stricter)
+  if (!IS_WIN && envExists) {
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- fixed repo-root .env path resolved from __dirname
+    const stat = fs.statSync(envPath); // nosemgrep
     if ((stat.mode & 0o077) !== 0) {
       const octal = (stat.mode & 0o777).toString(8).padStart(4, '0');
       fail(
@@ -217,7 +237,7 @@ async function main() {
     }
   }
 
-  const allowIds = (process.env.ALLOWED_USER_IDS || envMap.ALLOWED_USER_IDS || '').trim();
+  const allowIds = (process.env.ALLOWED_USER_IDS ?? envMap.ALLOWED_USER_IDS ?? '').trim();
   const parsedIds = allowIds
     .split(',')
     .map((s) => s.trim())
@@ -226,7 +246,7 @@ async function main() {
     fail(
       'ALLOWED_USER_IDS 包含禁用的範例預設 ID (123456)',
       '禁止使用公開可猜測的範例 ID 作為存取白名單',
-      '請將 .env 中的 ALLOWED_USER_IDS 改為你專屬的純數字 Telegram ID 或自訂正整數'
+      '請將 ALLOWED_USER_IDS 改為你專屬的純數字 Telegram ID 或自訂正整數'
     );
   } else if (parsedIds.length > 0) {
     pass('ALLOWED_USER_IDS 白名單', '已設定（預設拒絕未知來源）');
@@ -234,34 +254,43 @@ async function main() {
     fail(
       'ALLOWED_USER_IDS 尚未設定',
       '後端強制 fail-closed：未設定至少一個有效的純數字 ID 前，系統禁止執行 AI 與語音通話',
-      '請在 .env 填入 ALLOWED_USER_IDS="你的純數字ID"（例如你的 Telegram ID 或自訂正整數）'
+      cloudRuntime
+        ? '請在雲端 Secrets 設定 ALLOWED_USER_IDS（填你的純數字 Telegram ID 或自訂正整數，禁 123456）'
+        : '請在 .env 填入 ALLOWED_USER_IDS="你的純數字ID"（例如你的 Telegram ID 或自訂正整數）'
     );
   }
 
-  const hostAddr = (process.env.HOST || envMap.HOST || '127.0.0.1').trim();
-  const webToken = (process.env.WEB_API_TOKEN || envMap.WEB_API_TOKEN || '').trim();
-  const adminToken = (process.env.ADMIN_API_TOKEN || envMap.ADMIN_API_TOKEN || '').trim();
-  const trustProxy = ['1', 'true'].includes((process.env.TRUST_PROXY || envMap.TRUST_PROXY || '').trim().toLowerCase());
-  const isLoopbackHost = hostAddr === '127.0.0.1' || hostAddr === 'localhost' || hostAddr === '::1';
+  const hostAddr = resolveListenHost(process.env, envMap);
+  const webToken = (process.env.WEB_API_TOKEN ?? envMap.WEB_API_TOKEN ?? '').trim();
+  const adminToken = (process.env.ADMIN_API_TOKEN ?? envMap.ADMIN_API_TOKEN ?? '').trim();
+  const trustProxy = ['1', 'true'].includes(
+    (process.env.TRUST_PROXY ?? envMap.TRUST_PROXY ?? '').trim().toLowerCase()
+  );
+  const loopbackHost = isLoopbackHost(hostAddr);
   const isStrongToken = (t) =>
     t.length >= 32 && !/\s/.test(t) && !PLACEHOLDER_RE.test(t) && new Set(t).size >= 10;
 
-  if ((!isLoopbackHost || trustProxy) && !webToken) {
+  if ((!loopbackHost || trustProxy) && !webToken) {
     fail(
       '非本機或代理環境缺少 WEB_API_TOKEN',
-      `HOST=${hostAddr}, TRUST_PROXY=${trustProxy ? '1' : '0'} 禁止在無強韌權杖下啟動`,
-      '本機使用請將 HOST 設為 127.0.0.1；若需對外請執行 openssl rand -hex 32 並寫入 WEB_API_TOKEN'
+      `HOST=${hostAddr}${cloudRuntime ? ' (雲端預設綁定)' : ''}, TRUST_PROXY=${trustProxy ? '1' : '0'} 禁止在無強韌權杖下開放 API`,
+      cloudRuntime
+        ? '請執行 openssl rand -hex 32 產生自訂隨機密碼並寫入雲端 Secrets 的 WEB_API_TOKEN'
+        : '本機使用請將 HOST 設為 127.0.0.1；若需對外請執行 openssl rand -hex 32 並寫入 WEB_API_TOKEN'
     );
   } else if (webToken && !isStrongToken(webToken)) {
     fail(
       'WEB_API_TOKEN 強度不足',
-      `長度不足 32 字元、含空白或變化度過低`,
+      '長度不足 32 字元、含空白或變化度過低',
       '請執行 openssl rand -hex 32 產生至少 32 字元的高熵隨機權杖'
     );
-  } else if (isLoopbackHost && !trustProxy) {
+  } else if (loopbackHost && !trustProxy) {
     pass('網路監聽位址安全', `僅綁定本機 (${hostAddr})，外部網路無法直接連線`);
   } else {
-    pass('網路監聽位址安全', `監聽 ${hostAddr}，已設定高強度 WEB_API_TOKEN 保護`);
+    pass(
+      '網路監聽位址安全',
+      `監聽 ${hostAddr}${cloudRuntime ? '（雲端環境）' : ''}，已設定高強度 WEB_API_TOKEN 保護`
+    );
   }
 
   if (adminToken && !isStrongToken(adminToken)) {
@@ -272,7 +301,7 @@ async function main() {
     );
   }
 
-  // 6. Git safety guardrails (.gitignore + tracked .env + pre-commit hook)
+  // 4. Git safety guardrails (.gitignore + tracked .env + pre-commit hook)
   const gitDir = path.join(ROOT, '.git');
   if (fs.existsSync(gitDir)) {
     const trackedEnv = runCmd('git', ['ls-files', '--error-unmatch', '.env']);
@@ -303,16 +332,63 @@ async function main() {
     pass('Git 追蹤檢查', '目前為發行封裝解壓目錄（非 Git repo）');
   }
 
-  // 7. Port check
-  const port = Number.parseInt(process.env.PORT || envMap.PORT || '3000', 10) || 3000;
-  const portFree = await checkPortAvailable(port);
+  // 5. Port check bound to the actual listen host (127.0.0.1 vs 0.0.0.0)
+  const port = Number.parseInt(process.env.PORT ?? envMap.PORT ?? '3000', 10) || 3000;
+  const portFree = await checkPortAvailable(port, hostAddr);
   if (portFree) {
-    pass(`Port ${port} 檢查`, '目前未被佔用，可直接啟動');
+    pass(`Port ${hostAddr}:${port} 檢查`, '目前未被佔用，可直接啟動');
   } else {
     warn(
-      `Port ${port} 已被佔用`,
-      '可能是本服務已在執行中，或其他程式佔用了該埠號',
-      `若要改用其他埠號，請在 .env 設定 PORT=${port + 1}`
+      `Port ${hostAddr}:${port} 已被佔用`,
+      '可能是本服務已在執行中，或同主機反向代理／其他程式已監聽該位址',
+      `若要改用其他埠號，請設定 PORT=${port + 1}`
+    );
+  }
+
+  console.log('');
+  console.log('--- [選用] Telegram Bot / 本機語音管線（缺失不阻擋 Web / Gemini Live） ---');
+
+  // 6. Python >= 3.11 & optional bot/bridge packages (WARN only so Web Live Voice stays runnable)
+  const pyBin = resolvePythonBin();
+  const pyVer = runCmd(pyBin, [
+    '-c',
+    'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}")',
+  ]);
+  if (pyVer.status === 0 && pyVer.stdout.trim()) {
+    const verStr = pyVer.stdout.trim();
+    const [maj, min] = verStr.split('.').map((n) => Number.parseInt(n, 10));
+    if (maj > 3 || (maj === 3 && min >= 11)) {
+      pass('Python 執行環境（選用）', `${verStr} (${pyBin})`);
+      inspectOptionalPythonDeps(pyBin);
+    } else {
+      warn(
+        'Python 版本過舊（選用）',
+        `目前 ${verStr}，Telegram Bot 與本機 Python 語音橋接建議 Python 3.11+（不影響 Gemini Live）`,
+        '請安裝 Python 3.11 以上版本'
+      );
+    }
+  } else {
+    warn(
+      '找不到 Python 3.11+（選用）',
+      `${pyVer.error?.message ?? pyVer.stderr?.trim() ?? '無法執行 python'}（Web / Gemini Live 仍可用，但 Telegram Bot 與本機 Edge-TTS 無法使用）`,
+      IS_WIN
+        ? '若需本機語音／Telegram Bot，請安裝 Python 3.11+ 並勾選 Add python.exe to PATH'
+        : '若需本機語音／Telegram Bot，請執行 sudo apt update && sudo apt install -y python3 python3-venv'
+    );
+  }
+
+  // 7. ffmpeg (optional)
+  const ff = runCmd('ffmpeg', ['-version']);
+  if (ff.status === 0) {
+    const firstLine = (ff.stdout || '').split(/\r?\n/)[0] || 'available';
+    pass('ffmpeg 音訊引擎（選用）', firstLine.slice(0, 64));
+  } else {
+    warn(
+      '找不到 ffmpeg（選用）',
+      '純文字對話與「即時通話 Live」仍可用，但一般語音訊息轉檔與 MP3 回覆會失敗',
+      IS_WIN
+        ? 'winget install Gyan.FFmpeg（裝完後請重開終端機）'
+        : 'sudo apt update && sudo apt install -y ffmpeg'
     );
   }
 
