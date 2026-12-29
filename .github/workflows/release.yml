@@ -294,16 +294,22 @@ jobs:
           | **Linux / macOS** | \`telegram-voice-bot-${TAG}-linux.tar.gz\` | 解壓後執行 \`chmod +x ./start-linux.sh && ./start-linux.sh\` |
           | **完整性校驗碼** | \`SHA256SUMS.txt\` | 下載後務必先核對 SHA-256 再解壓 |
 
-          > 解壓後的資料夾根目錄皆附有與該平台完全一致的 **\`INSTALL.md\`** 逐步安裝與安全指南。
+          > 解壓後的資料夾根目錄皆附有與該平台完全一致的 **\`INSTALL.md\`** 逐步安裝與排錯指南，以及圖解操作手冊 **\`docs/USER_GUIDE_VISUAL.md\`** 與發行驗證說明 **\`docs/release/RELEASE_PROCESS.md\`**。
 
-          ### 安全驗證（建議解壓前執行）
+          ### 安全驗證（解壓前必做）
           - **Windows (PowerShell)**：\`Get-FileHash .\\telegram-voice-bot-${TAG}-windows.zip -Algorithm SHA256\`（比對 \`SHA256SUMS.txt\`）
           - **Linux**：\`sha256sum -c SHA256SUMS.txt --ignore-missing\`
+          - **若雜湊值有任何一字不符**：請立刻刪除檔案、切勿解壓或執行，並改從官方 GitHub Releases 頁面重新下載。
+
+          ### 安裝與升級注意事項
+          - **僅限本機連線與麥克風權限**：預設僅綁定 \`127.0.0.1:3000\`，請以 \`http://localhost:3000\` 開啟（瀏覽器只會在 \`localhost\` 或 \`https://\` 開放麥克風）；若有公司／系統 Proxy，請將 \`localhost,127.0.0.1\` 納入 Proxy 例外，避免被加上 \`X-Forwarded-For\` 觸發 403 攔截。
+          - **安全安裝相依套件**：已內建預編譯正式前端 \`dist/\`（不需手動編譯）；若改採手動安裝套件，請使用 \`npm ci --ignore-scripts && npm rebuild esbuild\`，切勿直接執行未加保護的 \`npm install\`。
+          - **升級新版方式**：請解壓到**全新資料夾**，僅複製舊版 \`.env\` 並重新確認權限（Linux \`chmod 600 .env\`／Windows 僅限目前帳號 NTFS ACL），切勿直接覆蓋舊的 \`node_modules\` 或 \`.venv\`。
+          - **安全驗證與排錯**：啟動被後端安全閘門攔截或需要診斷時，請執行 \`npm run doctor\`（輸出已自動去敏）並對照 \`INSTALL.md\` 步驟 5 排錯表；回報問題切勿附上 \`.env\` 或 \`live-state.json\`。
 
           ### 本次核心亮點（皆已於 Linux 與 Windows 真實環境自動煙霧驗證通過）
           - **Gemini Live API 即時雙向語音通話（\`即時通話 Live\` 分頁）**：預設使用免費額度友善的 \`gemini-live-1\`，零外部相依 RFC 6455 WebSocket 代理 + 瀏覽器 \`AudioWorklet\` 16 kHz 收音 / 24 kHz 無縫播放 + 即時打斷（Barge-in）+ 雙語字幕。
-          - **開箱即用的安全防護**：預設僅綁定 \`127.0.0.1:3000\`（外網連不到）、\`npm ci --ignore-scripts\`、\`pip --require-hashes\`、隱藏輸入金鑰、Linux \`chmod 600\` / Windows NTFS 專屬權限、\`ALLOWED_USER_IDS\` 預設拒絕、單次 IP 綁定 WebSocket 通行證，以及隨附 CycloneDX SBOM（\`sbom-npm.json\` / \`sbom-python.json\`）。
-          - **預先編譯正式前端（\`dist/\`）**：下載解壓後不需手動編譯即可直接以正式模式啟動。
+          - **開箱即用的安全防護**：後端強制 Security Gate（Fail-Closed）、預設僅綁定 \`127.0.0.1:3000\`、\`npm ci --ignore-scripts\`、\`pip --require-hashes\`、隱藏輸入金鑰、Linux \`chmod 600\` / Windows NTFS 專屬權限、\`ALLOWED_USER_IDS\` 預設拒絕、單次 IP 綁定 WebSocket 通行證，以及隨附 CycloneDX SBOM（\`sbom-npm.json\` / \`sbom-python.json\`）。
           EOF
 
       - name: Create Release

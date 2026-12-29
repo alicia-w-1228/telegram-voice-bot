@@ -225,6 +225,7 @@ pytest -v --cov=.
 ## 完整文件索引
 
 - [圖解操作手冊（看圖就會用・USER_GUIDE_VISUAL.md）](docs/USER_GUIDE_VISUAL.md)
+- [正式版發行安裝指南：Linux](docs/release/INSTALL-LINUX.md) · [Windows 11](docs/release/INSTALL-WINDOWS.md) · [發行驗證與打包安全說明](docs/release/RELEASE_PROCESS.md)
 - [部署前安全與維運自我檢查清單（SECURITY_CHECKLIST.md）](docs/SECURITY_CHECKLIST.md)
 - [English README](README.md)
 - [Telegram Bot 技術文件](telegram-voice-bot/README.md)
