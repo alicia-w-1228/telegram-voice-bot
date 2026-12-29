@@ -551,13 +551,10 @@ export function BotLiveConsole() {
     }
   }, [activeBotId]);
 
-  const fetchTtsProbe = useCallback(async (piperModelPath?: string) => {
+  const fetchTtsProbe = useCallback(async () => {
     setProbingTts(true);
     try {
-      const qs = piperModelPath
-        ? `?piperModelPath=${encodeURIComponent(piperModelPath)}`
-        : '';
-      const res = await botGuardFetch(`/api/bot/tts/probe${qs}`, { cache: 'no-store' });
+      const res = await botGuardFetch('/api/bot/tts/probe', { cache: 'no-store' });
       if (!res.ok) return;
       const data = (await res.json()) as TtsProbeReport & { ok?: boolean };
       if (data.providers) {
@@ -2826,7 +2823,7 @@ export function BotLiveConsole() {
                   </span>
                   <button
                     type="button"
-                    onClick={() => void fetchTtsProbe(configForm.PIPER_MODEL_PATH ?? '')}
+                    onClick={() => void fetchTtsProbe()}
                     disabled={probingTts}
                     className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-700 hover:text-blue-800 disabled:opacity-50 cursor-pointer"
                   >

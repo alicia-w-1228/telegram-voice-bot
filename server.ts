@@ -3375,9 +3375,7 @@ async function createServer() {
 
   app.get('/api/bot/tts/probe', (req, res) => {
     if (!verifyOptionalAdminToken(req, res)) return;
-    const piperModelPath =
-      typeof req.query.piperModelPath === 'string' ? req.query.piperModelPath : undefined;
-    const report = probeTtsProviders(process.env, { piperModelPath });
+    const report = probeTtsProviders(process.env);
     res.setHeader('Cache-Control', 'no-store');
     res.json({ ok: true, ...report });
   });
