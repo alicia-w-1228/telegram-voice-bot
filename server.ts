@@ -47,7 +47,11 @@ import {
   resolveLiveModel,
 } from './server/live/geminiLiveProxy.ts';
 import { evaluateSecurityGate } from './server/securityGate.ts';
-import { isCloudHostedRuntime, resolveListenHost } from './server/runtimeHost.mjs';
+import {
+  isCloudHostedRuntime,
+  resolveListenHost,
+  shouldDisableViteHmr,
+} from './server/runtimeHost.mjs';
 import {
   extractStrictString,
   parseVoiceBase64Buffer,
@@ -57,9 +61,16 @@ import {
   buildCspHeader,
   resolveGeminiMaxOutputTokens,
   resolveGeminiSttMaxOutputTokens,
+  resolveReferrerPolicy,
+  shouldBypassAppCspForTrustedPreview,
   shouldSendHsts,
   shouldSendXFrameOptionsDeny,
 } from './server/owaspHeaders.ts';
+import {
+  createAdminRateLimiter,
+  isAllowlistChange,
+} from './server/adminAllowlist.ts';
+import { createPostDebounceMiddleware } from './server/postDebounce.ts';
 import {
   probeTtsProviders,
 } from './server/ttsConfigGuard.ts';
@@ -1398,10 +1409,6 @@ function isDirectLoopbackRequest(req: express.Request): boolean {
   return !FORWARDING_HEADERS.some((h) => req.headers[h] !== undefined);
 }
 
-const MAX_WEB_RATE_LIMIT_KEYS = 2000;
-const _webRateLimit = new Map<string, number>();
-let _lastWebRatePruneMs = 0;
-
 /**
  * Network-level access control shared by every non-public route:
  *  - WEB_API_TOKEN configured -> a matching `Authorization: Bearer` token is required, always.
@@ -1431,46 +1438,13 @@ function enforceNetworkAuth(req: express.Request, res: express.Response): boolea
   return true;
 }
 
-/** Guard for auxiliary routes (metrics, observability, compliance, downloads). */
+/** Guard for protected routes (API, metrics, observability, compliance, downloads). */
 function requireNetworkAuth(
   req: express.Request,
   res: express.Response,
   next: express.NextFunction
 ): void {
   if (enforceNetworkAuth(req, res)) next();
-}
-
-function requireApiGuard(
-  req: express.Request,
-  res: express.Response,
-  next: express.NextFunction
-): void {
-  if (!enforceNetworkAuth(req, res)) return;
-
-  if (req.method === 'POST') {
-    const key = `${getClientIp(req)}:${req.path}`;
-    const now = Date.now();
-    const last = _webRateLimit.get(key) ?? 0;
-    if (now - last < 800) {
-      res.status(429).json({ error: 'Too many requests, please wait.' });
-      return;
-    }
-    if (_webRateLimit.size > 1000 && now - _lastWebRatePruneMs >= 10_000) {
-      _lastWebRatePruneMs = now;
-      for (const [k, ts] of _webRateLimit.entries()) {
-        if (now - ts > 60_000) _webRateLimit.delete(k);
-      }
-    }
-    if (_webRateLimit.has(key)) {
-      _webRateLimit.delete(key);
-    } else if (_webRateLimit.size >= MAX_WEB_RATE_LIMIT_KEYS) {
-      const oldestKey = _webRateLimit.keys().next().value;
-      if (oldestKey !== undefined) _webRateLimit.delete(oldestKey);
-    }
-    _webRateLimit.set(key, now);
-  }
-
-  next();
 }
 
 function verifyOptionalAdminToken(req: express.Request, res: express.Response): boolean {
@@ -1593,17 +1567,22 @@ async function createServer() {
 
   const app = express();
   const isProdMode = process.env.NODE_ENV === 'production' && fileReadable(DIST_DIR);
+  const bypassAppCsp = shouldBypassAppCspForTrustedPreview(process.env);
   const cspHeaderValue = buildCspHeader(isProdMode, process.env);
   const sendXFrameDeny = shouldSendXFrameOptionsDeny(process.env);
+  const referrerPolicyValue = resolveReferrerPolicy(process.env);
   const trustProxyEnabled = process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true';
+  const adminRateLimiter = createAdminRateLimiter((req) => getClientIp(req));
   app.disable('x-powered-by');
   app.use((req, res, next) => {
-    res.setHeader('Content-Security-Policy', cspHeaderValue);
+    if (!bypassAppCsp) {
+      res.setHeader('Content-Security-Policy', cspHeaderValue);
+    }
     res.setHeader('X-Content-Type-Options', 'nosniff');
     if (sendXFrameDeny) {
       res.setHeader('X-Frame-Options', 'DENY');
     }
-    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Referrer-Policy', referrerPolicyValue);
     res.setHeader('Permissions-Policy', 'camera=(), geolocation=()');
     if (shouldSendHsts(req, trustProxyEnabled)) {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
@@ -3013,7 +2992,7 @@ async function createServer() {
     );
   });
 
-  app.use('/api/bot', protectedApiLimiter, requireApiGuard);
+  app.use('/api/bot', protectedApiLimiter, requireNetworkAuth);
   // Scope the 25 MB JSON payload cap exclusively to base64 voice uploads; keep all other JSON routes tight (256 KB).
   app.use('/api/bot/voice', express.json({ limit: '25mb' }));
   app.use(express.json({ limit: '256kb' }));
@@ -3066,7 +3045,11 @@ async function createServer() {
       });
     },
   });
-  app.use('/api/bot', botGuardMiddleware);
+  const postDebounceMiddleware = createPostDebounceMiddleware(getClientIp, {
+    windowMs: 800,
+    exemptPaths: ['/challenge', '/challenge/verify'],
+  });
+  app.use('/api/bot', botGuardMiddleware, postDebounceMiddleware);
 
   // Runtime backend security gate: blocks AI chat, voice uploads, and Live Voice unless all mandatory invariants pass
   const requireSecurityGate: express.RequestHandler = (req, res, next) => {
@@ -3377,7 +3360,7 @@ async function createServer() {
     }
   });
 
-  app.post('/api/bot/bots', async (req, res) => {
+  app.post('/api/bot/bots', adminRateLimiter, async (req, res) => {
     if (!verifyOptionalAdminToken(req, res)) return;
     const body = (req.body ?? {}) as Record<string, unknown>;
     try {
@@ -3441,9 +3424,16 @@ async function createServer() {
     }
   });
 
-  app.post('/api/bot/config', async (req, res) => {
-    if (!verifyOptionalAdminToken(req, res)) return;
+  app.post('/api/bot/config', adminRateLimiter, async (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
+    if (isAllowlistChange(body) && !(process.env.ADMIN_API_TOKEN ?? '').trim()) {
+      res.status(403).json({
+        ok: false,
+        error: '修改 ALLOWED_USER_IDS 白名單必須先在伺服器設定 ADMIN_API_TOKEN 並於請求提供 X-Admin-Token。',
+      });
+      return;
+    }
+    if (!verifyOptionalAdminToken(req, res)) return;
     const validation = validateRuntimeConfigUpdate(body, process.env);
     if (!validation.ok || !validation.sanitized) {
       res.status(400).json({ ok: false, error: validation.error ?? '動態設定驗證失敗。' });
@@ -3455,7 +3445,11 @@ async function createServer() {
         validation.sanitized
       );
       const mergedConfig = data.config ?? validation.sanitized;
-      const published = await publishRuntimeConfig(mergedConfig, process.env);
+      const runtimePublishInput =
+        validation.sanitized.ALLOWED_USER_IDS !== undefined
+          ? { ...mergedConfig, ALLOWED_USER_IDS: validation.sanitized.ALLOWED_USER_IDS }
+          : mergedConfig;
+      const published = await publishRuntimeConfig(runtimePublishInput, process.env);
       res.json({
         ...data,
         runtimeConfigVersion: published.document.version,
@@ -3728,7 +3722,7 @@ async function createServer() {
     }
   });
 
-  app.post('/api/bot/run-tests', async (req, res) => {
+  app.post('/api/bot/run-tests', adminRateLimiter, async (req, res) => {
     if (!verifyOptionalAdminToken(req, res)) return;
     try {
       const data = await runPythonBridge('tests');
@@ -3769,9 +3763,13 @@ async function createServer() {
       res.sendFile(path.resolve(DIST_DIR, 'index.html'));
     });
   } else {
+    const disableHmr = shouldDisableViteHmr(process.env);
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        ...(disableHmr ? { hmr: false, watch: null } : {}),
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);

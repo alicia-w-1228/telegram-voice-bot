@@ -222,18 +222,40 @@ function readExistingVersion(filePath: string): number {
   return Number.isInteger(v) && v >= 0 ? v : 0;
 }
 
+function readExistingAllowedUserIds(filePath: string, env: NodeJS.ProcessEnv): number[] {
+  const existing = readJsonObjectFromServerPath(filePath);
+  if (existing && Array.isArray(existing.allowedUserIds)) {
+    const valid = existing.allowedUserIds
+      .map((item: unknown) => Number(item))
+      .filter((num: number) => Number.isSafeInteger(num) && num > 0 && num !== 123456);
+    if (valid.length > 0) return valid;
+  }
+  const fromEnv = parseAllowedUserIdsField(env.ALLOWED_USER_IDS ?? '');
+  return fromEnv.ok && fromEnv.ids ? fromEnv.ids : [];
+}
+
 export async function publishRuntimeConfig(
   mergedConfig: Record<string, unknown>,
   env: NodeJS.ProcessEnv = process.env
 ): Promise<{ document: RuntimeConfigDocument; syncChannels: string[] }> {
   const filePath = resolveRuntimeConfigPath(env);
   const nextVersion = readExistingVersion(filePath) + 1;
-  const parsedIds = parseAllowedUserIdsField(mergedConfig.ALLOWED_USER_IDS ?? '');
+  const rawAllowlist = mergedConfig.ALLOWED_USER_IDS;
+  let resolvedIds: number[];
+  if (
+    rawAllowlist === undefined ||
+    (typeof rawAllowlist === 'string' && rawAllowlist.trim().startsWith('****'))
+  ) {
+    resolvedIds = readExistingAllowedUserIds(filePath, env);
+  } else {
+    const parsedIds = parseAllowedUserIdsField(rawAllowlist);
+    resolvedIds = parsedIds.ok && parsedIds.ids ? parsedIds.ids : [];
+  }
 
   const document: RuntimeConfigDocument = {
     version: nextVersion,
     updatedAt: new Date().toISOString(),
-    allowedUserIds: parsedIds.ok && parsedIds.ids ? parsedIds.ids : [],
+    allowedUserIds: resolvedIds,
     ttsProvider: strOr(mergedConfig.TTS_PROVIDER, 'edge', true),
     ttsVoice: strOr(mergedConfig.TTS_VOICE, 'zh-TW-HsiaoChenNeural'),
     ttsModel: strOr(mergedConfig.TTS_MODEL, 'tts-1'),

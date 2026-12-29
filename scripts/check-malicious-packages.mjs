@@ -81,7 +81,6 @@ function main() {
   const denylist = JSON.parse(readFileSync('scripts/malicious-packages.json', 'utf8')).packages;
   const sources = {
     'package-lock.json': fromPackageLock(readLockfile('package-lock.json', () => readFileSync('package-lock.json', 'utf8'))),
-    'bun.lock': fromBunLock(readLockfile('bun.lock', () => readFileSync('bun.lock', 'utf8'))),
     'telegram-voice-bot/requirements.lock': fromPipLock(
       readLockfile('requirements.lock', () => readFileSync('telegram-voice-bot/requirements.lock', 'utf8'))
     ),

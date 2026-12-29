@@ -171,9 +171,37 @@ export default function App() {
       if (res.ok) {
         const data = (await res.json()) as SecurityGateStatus;
         setSecurityGate(data);
+        return;
       }
+      setSecurityGate({
+        passed: false,
+        startupPassed: false,
+        checkedAt: new Date().toISOString(),
+        violations: [
+          {
+            id: 'security_gate_http_error',
+            phase: 'runtime',
+            title: `無法驗證安全閘門狀態（HTTP ${res.status}）`,
+            reason: '後端安全閘門端點回傳非 200 狀態，已維持鎖定狀態避免誤送受保護 API 請求。',
+            remediation: '請確認後端服務已啟動並點擊「重新檢查」，或確認雲端 Secrets（WEB_API_TOKEN / ALLOWED_USER_IDS）已設定。',
+          },
+        ],
+      });
     } catch {
-      // Backend will still enforce HTTP 403 on protected endpoints if unreachable or misconfigured
+      setSecurityGate({
+        passed: false,
+        startupPassed: false,
+        checkedAt: new Date().toISOString(),
+        violations: [
+          {
+            id: 'security_gate_unreachable',
+            phase: 'runtime',
+            title: '無法連線至後端安全閘門',
+            reason: '目前無法連線到 /api/security/gate，前端已暫停自動發出 /api/bot/* 請求。',
+            remediation: '請確認伺服器正在執行後點擊「重新檢查」。',
+          },
+        ],
+      });
     } finally {
       setCheckingSecurityGate(false);
     }
@@ -596,11 +624,18 @@ export default function App() {
           {/* LIVE BOT SANDBOX & ADMIN TAB */}
           {activeTab === 'live' && (
             <ErrorBoundary key="live" sectionLabel="Web Voice Bot 介面">
-              {securityGate && !securityGate.passed ? (
+              {securityGate === null ? (
+                <div className="py-16 flex flex-col items-center justify-center gap-3 text-slate-600 text-sm">
+                  <Loader2 className="w-5 h-5 animate-spin text-emerald-700" />
+                  <span>正在驗證後端安全閘門狀態…</span>
+                </div>
+              ) : !securityGate.passed ? (
                 <SecurityGatePanel
                   status={securityGate}
                   checking={checkingSecurityGate}
-                  onRecheck={() => void checkSecurityGate()}
+                  onRecheck={() => {
+                    void checkSecurityGate();
+                  }}
                 />
               ) : (
                 <BotLiveConsole />
@@ -611,11 +646,18 @@ export default function App() {
           {/* GEMINI LIVE REAL-TIME BIDIRECTIONAL VOICE TAB */}
           {activeTab === 'live-voice' && (
             <ErrorBoundary key="live-voice" sectionLabel="Gemini Live 即時語音通話">
-              {securityGate && !securityGate.passed ? (
+              {securityGate === null ? (
+                <div className="py-16 flex flex-col items-center justify-center gap-3 text-slate-600 text-sm">
+                  <Loader2 className="w-5 h-5 animate-spin text-emerald-700" />
+                  <span>正在驗證後端安全閘門狀態…</span>
+                </div>
+              ) : !securityGate.passed ? (
                 <SecurityGatePanel
                   status={securityGate}
                   checking={checkingSecurityGate}
-                  onRecheck={() => void checkSecurityGate()}
+                  onRecheck={() => {
+                    void checkSecurityGate();
+                  }}
                 />
               ) : (
                 <LiveVoicePanel />

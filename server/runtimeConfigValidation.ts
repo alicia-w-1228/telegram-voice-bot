@@ -181,9 +181,14 @@ function validateDynamicFields(
   sanitizedMap: Map<string, unknown>
 ): { ok: boolean; error?: string } {
   if (sanitizedMap.has('ALLOWED_USER_IDS')) {
-    const parsedIds = parseAllowedUserIdsField(sanitizedMap.get('ALLOWED_USER_IDS'));
-    if (!parsedIds.ok) return { ok: false, error: parsedIds.error };
-    sanitizedMap.set('ALLOWED_USER_IDS', (parsedIds.ids ?? []).join(','));
+    const rawAllowlist = sanitizedMap.get('ALLOWED_USER_IDS');
+    if (typeof rawAllowlist === 'string' && rawAllowlist.trim().startsWith('****')) {
+      sanitizedMap.delete('ALLOWED_USER_IDS');
+    } else {
+      const parsedIds = parseAllowedUserIdsField(rawAllowlist);
+      if (!parsedIds.ok) return { ok: false, error: parsedIds.error };
+      sanitizedMap.set('ALLOWED_USER_IDS', (parsedIds.ids ?? []).join(','));
+    }
   }
 
   const whisperCheck = validateWhisperFields(sanitizedMap);

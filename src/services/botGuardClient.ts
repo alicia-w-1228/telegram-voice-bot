@@ -263,6 +263,25 @@ export function isBotApiPath(input: string): boolean {
   );
 }
 
+function sleepWithAbort(ms: number, signal?: AbortSignal | null): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason ?? new DOMException('Aborted', 'AbortError'));
+    };
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 /**
  * Fetch wrapper for `/api/bot/*` that attaches the in-memory BOT_GUARD_SECRET-signed token
  * and transparently completes the browser PoW challenge once if a 403 challenge is returned.
@@ -295,6 +314,7 @@ export async function botGuardFetch(
   if (firstRes.status !== 403) {
     return firstRes;
   }
+  const firstResReceivedAtMs = Date.now();
 
   // Peek cloned 403 body to check whether a transparent PoW refresh can satisfy the middleware
   interface BotGuardChallengeErrorPayload {
@@ -317,7 +337,14 @@ export async function botGuardFetch(
   ) {
     const refreshed = await ensureBotGuardToken(true, payload.challenge);
     if (refreshed) {
-      return apiFetch(input, buildInit());
+      const retryRes = await apiFetch(input, buildInit());
+      const method = (init.method ?? 'GET').toUpperCase();
+      if (retryRes.status === 429 && method === 'POST') {
+        const remainingMs = Math.max(0, 850 - (Date.now() - firstResReceivedAtMs));
+        await sleepWithAbort(remainingMs, init.signal);
+        return apiFetch(input, buildInit());
+      }
+      return retryRes;
     }
   }
 

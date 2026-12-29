@@ -46,9 +46,10 @@ describe('Web BotGuard: AES-256-GCM tokens, challenges, and risk evaluation', ()
     // Different IP must fail GCM AAD authentication
     assert.equal(verifyBotGuardToken(token, '198.51.100.99', ua).valid, false);
 
-    // Tampered ciphertext must fail GCM tag verification
+    // Tampered ciphertext must fail GCM tag verification (flip first char deterministically)
     const parts = token.split('.');
-    const badCt = `${parts[2].slice(0, -2)}AA`;
+    const flipped = parts[2][0] === 'A' ? 'B' : 'A';
+    const badCt = `${flipped}${parts[2].slice(1)}`;
     assert.equal(verifyBotGuardToken(`${parts[0]}.${parts[1]}.${badCt}.${parts[3]}`, '198.51.100.10', ua).valid, false);
 
     // Expired token must be rejected

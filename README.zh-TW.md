@@ -128,6 +128,20 @@ docker compose --profile telegram up -d
 
 首次執行會引導以**隱藏輸入**填入 [Google AI Studio](https://aistudio.google.com/apikey) 申請的 `GEMINI_API_KEY`（免費額度即可開始測試）。隨時可執行 `npm run doctor` 檢查 Node、Python 虛擬環境、FFmpeg 與 `.env` 設定是否就緒。
 
+### 金鑰來源與 Token 快速對照（`GEMINI_API_KEY` vs `WEB_API_TOKEN`）
+
+> **無任何內建／作者金鑰**：本專案**絕不含作者 API Key**，所有 Gemini 請求皆在後端執行（瀏覽器前端看不到金鑰），全程使用您自己的金鑰與免費／計費額度：
+> - **本機自架**：自動讀取受 `.gitignore` 保護的本機 `.env`（Linux 需 `chmod 600 .env`）。
+> - **Google AI Studio／Cloud Run 雲端預覽**：由平台直接從您自己的 **Secrets（環境變數）** 自動注入（**不需要建立 `.env` 檔案**）。
+
+| 環境變數 | 用途 | 取得與設定方式 |
+|---|---|---|
+| **`GEMINI_API_KEY`** | 後端呼叫 Gemini 模型（文字／語音／即時通話 Live） | 至 [Google AI Studio](https://aistudio.google.com/apikey) 免費申請 → 填入本機 `.env` 或雲端 **Secrets**。 |
+| **`WEB_API_TOKEN`** | 保護非本機／反向代理（含 AI Studio 預覽）的 `/api/*` 與 `/metrics` 存取權限 | **您自行產生的 32+ 字元隨機管理密碼**（執行 `openssl rand -hex 32`）— **這不是 Telegram 或 Gemini 金鑰**。雲端／預覽開啟網頁跳出「需要 API Token」視窗時，填入的就是這組密碼（僅暫存於該分頁 `sessionStorage`，關閉即清除）。 |
+| **`ALLOWED_USER_IDS`** | Fail-Closed 使用者白名單（逗號分隔正整數） | 填入您的純數字 Telegram User ID 或自訂正整數（禁止留空或使用範例值 `123456`）。 |
+| **`CSP_FRAME_ANCESTORS`** *（選用）* | 允許受信任的 iframe 預覽網域嵌入 | 預設最嚴格 `'none'` 並附加 `X-Frame-Options: DENY`；僅於需要 iframe 預覽時設定（例如 `'self' https://aistudio.google.com`）。 |
+
+
 ### 方式 4：只跑輕量 Telegram Bot（1C/1G VPS）
 
 ```bash

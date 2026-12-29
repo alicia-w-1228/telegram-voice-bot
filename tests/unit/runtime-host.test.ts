@@ -1,12 +1,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  isAiStudioPreviewRuntime,
   isCloudHostedRuntime,
   isLoopbackHost,
   resolveListenHost,
+  shouldDisableViteHmr,
 } from '../../server/runtimeHost.mjs';
 
-describe('Shared runtimeHost detection (Issue #117)', () => {
+describe('Shared runtimeHost detection (Issues #117, #132, #133)', () => {
   it('detects Cloud Run and AI Studio cloud-hosted runtimes accurately', () => {
     assert.equal(isCloudHostedRuntime({}), false);
     assert.equal(isCloudHostedRuntime({ APP_URL: 'http://localhost:3000' }), false);
@@ -24,6 +26,34 @@ describe('Shared runtimeHost detection (Issue #117)', () => {
     assert.equal(
       isCloudHostedRuntime({ APP_URL: 'https://evil.example/?next=x.run.app' }),
       false
+    );
+  });
+
+  it('detects AI Studio preview hosts without matching standard Cloud Run or local dev (Issues #132 & #133)', () => {
+    assert.equal(isAiStudioPreviewRuntime({}), false);
+    assert.equal(
+      isAiStudioPreviewRuntime({ APP_URL: 'https://my-prod-bot-12345.us-central1.run.app' }),
+      false
+    );
+    assert.equal(
+      isAiStudioPreviewRuntime({ APP_URL: 'https://ais-dev-abc123.run.app/' }),
+      true
+    );
+    assert.equal(
+      isAiStudioPreviewRuntime({ APP_URL: 'https://ais-pre-xyz789.run.app' }),
+      true
+    );
+    assert.equal(
+      isAiStudioPreviewRuntime({ APP_URL: 'https://aistudio.google.com/apps' }),
+      true
+    );
+    assert.equal(isAiStudioPreviewRuntime({ TRUSTED_IFRAME_PREVIEW: '1' }), true);
+
+    assert.equal(shouldDisableViteHmr({}), false);
+    assert.equal(shouldDisableViteHmr({ DISABLE_HMR: 'true' }), true);
+    assert.equal(
+      shouldDisableViteHmr({ APP_URL: 'https://ais-dev-abc123.run.app' }),
+      true
     );
   });
 

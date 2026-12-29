@@ -2,6 +2,8 @@
  * OWASP Web (A02/A05) & LLM (LLM10) HTTP security headers and model output token caps.
  */
 
+import { isAiStudioPreviewRuntime } from './runtimeHost.mjs';
+
 const MIN_OUTPUT_TOKENS = 64;
 const MAX_OUTPUT_TOKENS = 4096;
 const DEFAULT_CHAT_OUTPUT_TOKENS = 1024;
@@ -42,7 +44,18 @@ export function resolveFrameAncestors(env: NodeJS.ProcessEnv = process.env): str
   return tokens.join(' ');
 }
 
+export function shouldBypassAppCspForTrustedPreview(
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  return isAiStudioPreviewRuntime(env);
+}
+
+export function resolveReferrerPolicy(env: NodeJS.ProcessEnv = process.env): string {
+  return isAiStudioPreviewRuntime(env) ? 'strict-origin-when-cross-origin' : 'no-referrer';
+}
+
 export function shouldSendXFrameOptionsDeny(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (shouldBypassAppCspForTrustedPreview(env)) return false;
   return resolveFrameAncestors(env) === "'none'";
 }
 

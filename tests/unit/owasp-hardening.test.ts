@@ -5,6 +5,8 @@ import {
   resolveFrameAncestors,
   resolveGeminiMaxOutputTokens,
   resolveGeminiSttMaxOutputTokens,
+  resolveReferrerPolicy,
+  shouldBypassAppCspForTrustedPreview,
   shouldSendHsts,
   shouldSendXFrameOptionsDeny,
 } from '../../server/owaspHeaders.ts';
@@ -75,5 +77,22 @@ describe('OWASP Web (A02/A05) & LLM (LLM10) Hardening Helpers', () => {
     assert.equal(resolveGeminiMaxOutputTokens({ GEMINI_MAX_OUTPUT_TOKENS: '10' }), 64);
     assert.equal(resolveGeminiMaxOutputTokens({ GEMINI_MAX_OUTPUT_TOKENS: '999999' }), 4096);
     assert.equal(resolveGeminiMaxOutputTokens({ GEMINI_MAX_OUTPUT_TOKENS: 'not-a-number' }), 1024);
+  });
+
+  it('bypasses conflicting app CSP/XFO and relaxes Referrer-Policy only in trusted AI Studio preview (Issue #132)', () => {
+    assert.equal(shouldBypassAppCspForTrustedPreview({}), false);
+    assert.equal(resolveReferrerPolicy({}), 'no-referrer');
+    assert.equal(shouldSendXFrameOptionsDeny({}), true);
+
+    const previewEnv = { APP_URL: 'https://ais-dev-demo123.run.app' };
+    assert.equal(shouldBypassAppCspForTrustedPreview(previewEnv), true);
+    assert.equal(resolveReferrerPolicy(previewEnv), 'strict-origin-when-cross-origin');
+    assert.equal(shouldSendXFrameOptionsDeny(previewEnv), false);
+
+    // Normal Cloud Run production stays strictly locked down
+    const prodCloudEnv = { APP_URL: 'https://my-voice-bot-abc.us-central1.run.app' };
+    assert.equal(shouldBypassAppCspForTrustedPreview(prodCloudEnv), false);
+    assert.equal(resolveReferrerPolicy(prodCloudEnv), 'no-referrer');
+    assert.equal(shouldSendXFrameOptionsDeny(prodCloudEnv), true);
   });
 });
