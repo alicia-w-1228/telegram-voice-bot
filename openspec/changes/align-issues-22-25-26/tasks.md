@@ -6,10 +6,10 @@
 ---
 
 ## Phase 1: Persistent Conversation Memory（Issue #26）
-- [ ] **1.1** 在 `telegram-voice-bot/bot/config.py` 新增 `CONVERSATION_STORAGE`（`auto|redis|sqlite|memory`，預設 `auto`）並驗證非法值安全退回 `memory`。
-- [ ] **1.2** 在 `telegram-voice-bot/bot/memory.py` 實作 L2 持久化介面與 `RedisConversationBackend`（key `tvb:conv:{bot_id}:{chat_id}`＋TTL）及 `SQLiteConversationBackend`（`${STATE_DIR}/conversations.sqlite3`，WAL 模式、POSIX `0600`、`max_chats` LRU 清除）。
-- [ ] **1.3** 整合 `ConversationStore` 啟動／讀取還原（Hydration）、寫入同步、`/reset` 雙層清除、以及 L2 故障時自動降級至 L1 記憶體與 Prometheus 計數指標。
-- [ ] **1.4** 新增單元測試 `telegram-voice-bot/tests/test_memory_persistence.py`：覆蓋重啟還原、TTL 過期清除、`max_turns`/`max_chats` 上限、`/reset` 持久刪除、Redis 故障降級、以及竄改歷史角色重過濾（OWASP LLM04）。
+- [x] **1.1** 在 `telegram-voice-bot/bot/config.py` 新增 `CONVERSATION_STORAGE`（`auto|redis|sqlite|memory`，預設 `auto`）並驗證非法值安全退回 `memory`（`完成日期：2026-12-29`）。
+- [x] **1.2** 在 `telegram-voice-bot/bot/memory.py` 實作 L2 持久化介面與 `RedisConversationBackend`（key `tvb:conv:{bot_id}:{chat_id}`＋TTL）及 `SQLiteConversationBackend`（`${STATE_DIR}/conversations.sqlite3`，WAL 模式、POSIX `0600`、`max_chats` LRU 清除）（`完成日期：2026-12-29`）。
+- [x] **1.3** 整合 `ConversationStore` 啟動／讀取還原（Hydration）、寫入同步、`/reset` 雙層清除、以及 L2 故障時自動降級至 L1 記憶體與 Prometheus 計數指標（`完成日期：2026-12-29`）。
+- [x] **1.4** 新增單元測試 `telegram-voice-bot/tests/test_memory_persistence.py`：覆蓋重啟還原、TTL 過期清除、`max_turns`/`max_chats` 上限、`/reset` 持久刪除、Redis 故障降級、以及竄改歷史角色重過濾（OWASP LLM04）（`完成日期：2026-12-29`）。
 
 ## Phase 2: Pluggable TTS Provider Hardening（Issue #25）
 - [ ] **2.1** 在 `telegram-voice-bot/bot/tts_provider.py` 為 `TTSProvider` 加上 `audio_format` 屬性，修復 `PiperTTSProvider`（改輸出含標頭 WAV 並檢查 `.onnx` 路徑防遍歷）。

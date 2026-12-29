@@ -124,9 +124,25 @@ if ACTIVE_DEPLOYMENT_PROFILE.mode == "constrained_1c1g":
 TTS_TIMEOUT_SEC = get_positive_int("TTS_TIMEOUT_SEC", 15)
 FFMPEG_TIMEOUT_SEC = get_positive_int("FFMPEG_TIMEOUT_SEC", 30)
 
-# Conversation memory bounds (Issue #26; 0 disables multi-turn memory)
+# Conversation memory bounds & persistence backend (Issue #26; 0 disables multi-turn memory)
 CONVERSATION_MAX_TURNS = max(0, get_int("CONVERSATION_MAX_TURNS", 6))
 CONVERSATION_TTL_SEC = get_positive_int("CONVERSATION_TTL_SEC", 3600)
+
+_VALID_CONVERSATION_STORAGES = frozenset({"auto", "redis", "sqlite", "memory"})
+
+
+def parse_conversation_storage(raw: str) -> str:
+    """Validate CONVERSATION_STORAGE mode; invalid values fall back safely to 'memory'."""
+    mode = (raw or "auto").strip().lower()
+    if mode in _VALID_CONVERSATION_STORAGES:
+        return mode
+    logging.getLogger(__name__).warning(
+        "Unsupported CONVERSATION_STORAGE=%r; falling back safely to 'memory'", raw
+    )
+    return "memory"
+
+
+CONVERSATION_STORAGE = parse_conversation_storage(get("CONVERSATION_STORAGE", "auto"))
 
 # Redis is used for durable daily quotas and distributed lease semaphores; failures degrade safely.
 REDIS_URL = get("REDIS_URL", "redis://127.0.0.1:6379/0")

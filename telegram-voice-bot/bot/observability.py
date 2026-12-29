@@ -221,6 +221,10 @@ class MetricsRegistry:
             "bot_guard_challenged_total",
             "Total number of suspicious requests challenged for human verification.",
         )
+        self.conversation_persistence_errors_total = Counter(
+            "conversation_persistence_errors_total",
+            "Total number of L2 conversation persistence failures (degraded safely to L1 memory).",
+        )
 
     def reset(self) -> None:
         self.queue_depth.reset()
@@ -232,6 +236,7 @@ class MetricsRegistry:
         self.redis_semaphore_rejected_total.reset()
         self.bot_guard_blocked_total.reset()
         self.bot_guard_challenged_total.reset()
+        self.conversation_persistence_errors_total.reset()
 
     def render_prometheus(self) -> str:
         sections: list[str] = []
@@ -245,6 +250,7 @@ class MetricsRegistry:
             self.redis_semaphore_rejected_total,
             self.bot_guard_blocked_total,
             self.bot_guard_challenged_total,
+            self.conversation_persistence_errors_total,
         ):
             sections.append("\n".join(metric.render()))
         return "\n\n".join(sections) + "\n"

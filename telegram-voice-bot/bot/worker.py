@@ -26,7 +26,7 @@ from bot.config import (
     TTS_TIMEOUT_SEC,
 )
 from bot.logging_context import req_id_var
-from bot.memory import ConversationStore
+from bot.memory import ConversationStore, create_conversation_backend
 from bot.observability import metrics, start_span
 from bot.opencode_client import (
     INJECTION_BLOCKED_REPLY,
@@ -350,6 +350,7 @@ class WorkerPool:
         self._memory = memory or ConversationStore(
             max_turns=CONVERSATION_MAX_TURNS,
             ttl_sec=CONVERSATION_TTL_SEC,
+            backend=create_conversation_backend(),
         )
         # Distributed Redis ZSET lease semaphores with local asyncio.Semaphore fallback.
         self._tts_semaphore = create_tts_semaphore(
