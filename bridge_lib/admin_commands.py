@@ -217,9 +217,18 @@ def _check_summary(res: "subprocess.CompletedProcess[str]") -> dict:
     }
 
 
-def _run_python_module(args: list[str], sub_env: dict[str, str], timeout: int) -> dict:
+_ALLOWED_CHECK_ARGS: dict[str, tuple[str, ...]] = {
+    "pytest": ("pytest", "-q", "--cov=bot", "--cov=main"),
+    "ruff": ("ruff", "check", "."),
+    "mypy": ("mypy", "bot/", "main.py", "--ignore-missing-imports"),
+}
+
+
+def _run_python_module(check_key: str, sub_env: dict[str, str], timeout: int) -> dict:
+    args = _ALLOWED_CHECK_ARGS[check_key]
     try:
-        res = subprocess.run(  # nosec B603 - fixed module argv via sys.executable, shell=False
+        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
+        res = subprocess.run(  # nosec B603 - fixed allowlisted module argv via sys.executable, shell=False
             [sys.executable, "-m", *args],
             check=False,
             cwd=str(BOT_REPO),
@@ -253,13 +262,9 @@ def cmd_run_tests() -> dict:
         "PYTHONUTF8": "1",
         "PYTHONIOENCODING": "utf-8",
     }
-    pytest_summary = _run_python_module(
-        ["pytest", "-q", "--cov=bot", "--cov=main"], sub_env, timeout=60
-    )
-    ruff_summary = _run_python_module(["ruff", "check", "."], sub_env, timeout=30)
-    mypy_summary = _run_python_module(
-        ["mypy", "bot/", "main.py", "--ignore-missing-imports"], sub_env, timeout=30
-    )
+    pytest_summary = _run_python_module("pytest", sub_env, timeout=60)
+    ruff_summary = _run_python_module("ruff", sub_env, timeout=30)
+    mypy_summary = _run_python_module("mypy", sub_env, timeout=30)
     return {
         "ok": pytest_summary["exitCode"] == 0
         and ruff_summary["exitCode"] == 0

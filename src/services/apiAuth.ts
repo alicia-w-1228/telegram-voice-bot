@@ -34,7 +34,7 @@ export function setApiToken(token: string): void {
 function protectedSameOriginPath(input: RequestInfo | URL): string | null {
   try {
     const origin =
-      typeof window !== 'undefined' && window.location?.origin
+      typeof window !== 'undefined' && Boolean(window.location.origin)
         ? window.location.origin
         : 'http://localhost';
     const raw = input instanceof Request ? input.url : String(input);
@@ -128,7 +128,11 @@ export function installApiAuthFetch(target: Window = window): boolean {
 
   try {
     const descriptor = Object.getOwnPropertyDescriptor(target, 'fetch');
-    if (!descriptor || descriptor.writable || typeof descriptor.set === 'function') {
+    const canAssign =
+      descriptor === undefined ||
+      descriptor.writable === true ||
+      typeof descriptor.set === 'function';
+    if (canAssign) {
       target.fetch = wrappedFetch;
       return true;
     }

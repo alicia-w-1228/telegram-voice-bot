@@ -76,14 +76,18 @@ export function ApiTokenPrompt() {
           <div className="flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => setMode('closed')}
+              onClick={() => {
+                setMode('closed');
+              }}
               className="px-3 py-1.5 text-sm rounded-md border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
             >
               先查看畫面
             </button>
             <button
               type="button"
-              onClick={() => window.location.reload()}
+              onClick={() => {
+                window.location.reload();
+              }}
               className="px-3 py-1.5 text-sm rounded-md bg-amber-600 text-white hover:bg-amber-700 cursor-pointer"
             >
               重新檢查並載入
@@ -131,14 +135,18 @@ export function ApiTokenPrompt() {
           autoComplete="off"
           placeholder="輸入伺服器設定的 WEB_API_TOKEN"
           value={value}
-          onChange={(e) => setValue(e.target.value)}
+          onChange={(e) => {
+            setValue(e.target.value);
+          }}
           aria-label="WEB_API_TOKEN"
           className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900"
         />
         <div className="flex justify-end gap-2">
           <button
             type="button"
-            onClick={() => setMode('closed')}
+            onClick={() => {
+              setMode('closed');
+            }}
             className="px-3 py-1.5 text-sm rounded-md border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
           >
             稍後

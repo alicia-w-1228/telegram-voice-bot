@@ -7,8 +7,28 @@ const MAX_OUTPUT_TOKENS = 4096;
 const DEFAULT_CHAT_OUTPUT_TOKENS = 1024;
 const DEFAULT_STT_OUTPUT_TOKENS = 512;
 
-const SAFE_CSP_SOURCE_RE =
-  /^(?:'none'|'self'|https:\/\/(?:\*\.)?[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*(?::\d{1,5})?)$/;
+function isSafeCspSource(token: string): boolean {
+  if (token === "'none'" || token === "'self'") return true;
+  if (!token.startsWith('https://')) return false;
+  let hostPort = token.slice('https://'.length);
+  if (!hostPort || hostPort.includes('/') || hostPort.includes(';') || hostPort.includes('?')) {
+    return false;
+  }
+  const colonIdx = hostPort.lastIndexOf(':');
+  if (colonIdx !== -1) {
+    const portStr = hostPort.slice(colonIdx + 1);
+    if (!/^\d{1,5}$/.test(portStr)) return false;
+    const portNum = Number.parseInt(portStr, 10);
+    if (portNum < 1 || portNum > 65535) return false;
+    hostPort = hostPort.slice(0, colonIdx);
+  }
+  if (hostPort.startsWith('*.')) {
+    hostPort = hostPort.slice(2);
+  }
+  if (!hostPort || hostPort.includes('*')) return false;
+  const labels = hostPort.split('.');
+  return labels.every((label) => /^[a-zA-Z0-9-]+$/.test(label));
+}
 
 export function resolveFrameAncestors(env: NodeJS.ProcessEnv = process.env): string {
   const raw = (env.CSP_FRAME_ANCESTORS ?? '').trim();
@@ -16,7 +36,7 @@ export function resolveFrameAncestors(env: NodeJS.ProcessEnv = process.env): str
   const tokens = raw
     .split(/\s+/)
     .map((t) => t.trim())
-    .filter((t) => SAFE_CSP_SOURCE_RE.test(t));
+    .filter((t) => isSafeCspSource(t));
   if (tokens.length === 0) return "'none'";
   if (tokens.includes("'none'")) return "'none'";
   return tokens.join(' ');
