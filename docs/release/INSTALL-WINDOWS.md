@@ -1,23 +1,31 @@
 # Telegram & Web AI Voice Bot — Windows 11 安裝與安全啟動指南
 
-> **繁體中文** · [English Quick Steps](#english-quick-steps)
-> 本文件隨 **Windows 發行封裝包** 一起提供，每一個步驟皆與實際啟動腳本 `Start-Windows.bat` / `start-win11.ps1` 完全一致。
+> **繁體中文** · [English Quick Steps](#english-quick-steps)  
+> 本文件隨 **Windows 發行封裝包** 一起提供（解壓後即為頂層 `INSTALL.md`），每一個步驟皆與實際啟動腳本 `Start-Windows.bat` / `start-win11.ps1` 及 Windows 自動實測流程完全一致。
 
 ---
 
-## 安裝前先確認：為什麼這個安裝流程能保護你的電腦？
+## 安裝前先確認：發行包內含什麼？為什麼安全？
 
+### 官方 GitHub Releases 提供的檔案
+| 檔案名稱 | 用途 | 使用者必須下載嗎 |
+|---|---|---|
+| `telegram-voice-bot-v2.2.0-windows.zip` | Windows 正式發行包（已內建預編譯前端 `dist\` 與圖解手冊，**保證不含任何 `.env` 或金鑰**） | **必須** |
+| `SHA256SUMS.txt` | 所有發行檔案的官方 SHA-256 檔案指紋清冊 | **必須（用於驗證未被竄改）** |
+| `sbom-npm.json` / `sbom-python.json` | CycloneDX 軟體物料清單（供資安／合規稽核查驗所有相依套件） | 選用 |
+
+### 內建 5 道保護機制
 1. **SHA-256 檔案指紋驗證**：解壓前先比對官方 `SHA256SUMS.txt`，確認下載的 ZIP 檔未被竄改。
-2. **拒絕執行第三方安裝腳本**：腳本只使用 `npm ci --ignore-scripts` 與 `pip install --require-hashes -r telegram-voice-bot\requirements.lock`，不執行未驗證的 postinstall 腳本。
-3. **本機限定監聽（`127.0.0.1`）**：預設只綁定 `127.0.0.1:3000`，同一個 Wi-Fi 或外網的駭客**完全連不上**，也不需要打開 Windows 防火牆對外埠口（若跳出防火牆提示，直接按取消或僅限私人即可）。
+2. **拒絕執行第三方安裝腳本**：腳本只使用 `npm ci --ignore-scripts`（僅白名單重編 `esbuild`）與 `pip install --require-hashes -r telegram-voice-bot\requirements.lock`，不執行未驗證的 `postinstall` 腳本。
+3. **本機限定監聽（`127.0.0.1`）**：預設只綁定 `127.0.0.1:3000`，同一個 Wi-Fi 或外網的駭客**完全連不上**，也不需要打開 Windows 防火牆對外埠口（若跳出 Windows Defender 防火牆提示，直接按「取消」即可，不需開放公用網路）。
 4. **金鑰隱藏輸入與 NTFS 專屬權限**：`GEMINI_API_KEY` 使用 PowerShell `Read-Host -AsSecureString` 隱藏輸入並寫入本機 `.env`，自動透過 `icacls` 鎖定僅限你目前登入的 Windows 帳號可讀寫，前端網頁完全看不到金鑰。
-5. **預設拒絕陌生身分（Fail-Closed）**：未列入 `ALLOWED_USER_IDS` 的請求會被直接拒絕。
+5. **預設拒絕陌生身分（Fail-Closed）**：未列入 `ALLOWED_USER_IDS` 的請求會被直接拒絕；任何必要安全項目未完成時，後端會直接拒絕啟動或回傳 `HTTP 403`。
 
 ---
 
 ## 步驟 1：事前準備（只需裝一次）
 
-請安裝以下三項官方工具（安裝完請**關閉並重開 PowerShell**）：
+請安裝以下三項官方工具（安裝完請**關閉並重開 PowerShell**，確保 `PATH` 生效）：
 
 1. **Node.js 22 LTS 以上**：https://nodejs.org/
 2. **Python 3.11 以上**：https://www.python.org/downloads/（安裝畫面務必勾選 **`Add python.exe to PATH`**）
@@ -29,7 +37,7 @@
 
 ---
 
-## 步驟 2：驗證下載檔案的 SHA-256（防竄改）
+## 步驟 2：驗證下載檔案的 SHA-256（防竄改，務必執行）
 
 開啟 PowerShell 進到「下載」資料夾，計算 ZIP 的 SHA-256 指紋：
 
@@ -37,13 +45,15 @@
 Get-FileHash .\telegram-voice-bot-v2.2.0-windows.zip -Algorithm SHA256
 ```
 
-將輸出的 `Hash` 與官方發布頁的 **`SHA256SUMS.txt`** 內對應欄位比對（大小寫不拘），**完全一致**再解壓縮。
+將輸出的 `Hash` 與官方發布頁的 **`SHA256SUMS.txt`** 內對應欄位比對（大小寫不拘）：
+- **完全一致**：可以安心繼續步驟 3。
+- **有任何一字不符**：**請立刻刪除該 ZIP 檔、切勿解壓縮或執行**，並改從官方 GitHub Releases 頁面重新下載。
 
 ---
 
 ## 步驟 3：解壓縮並啟動
 
-1. 對 `telegram-voice-bot-v2.2.0-windows.zip` 按右鍵 → **「全部解壓縮」**（建議解壓到不含空白或過長路徑的位置，例如 `C:\Apps\telegram-voice-bot`）。
+1. 對 `telegram-voice-bot-v2.2.0-windows.zip` 按右鍵 → **「全部解壓縮」**（建議解壓到**不含中文空白或過長路徑**的位置，例如 `C:\Apps\telegram-voice-bot`，可避免 Windows 260 字元路徑上限問題）。
 2. 進到解壓縮後的 `telegram-voice-bot-v2.2.0-windows` 資料夾，任選以下一種方式啟動：
    - **最簡單**：直接點兩下 **`Start-Windows.bat`**
    - **或用 PowerShell**：
@@ -51,16 +61,22 @@ Get-FileHash .\telegram-voice-bot-v2.2.0-windows.zip -Algorithm SHA256
      powershell -NoProfile -ExecutionPolicy Bypass -File .\start-win11.ps1
      ```
 
-> 若 Windows SmartScreen 顯示「Windows 已保護您的電腦」（因為開源個人專案沒有付費數位簽章），在確認步驟 2 的 SHA-256 吻合後，可點「其他資訊」→「仍要執行」，或改用上方的 PowerShell 指令直接啟動。
+> **Windows SmartScreen 提示說明**：因為開源個人專案尚未購買付費程式碼簽章，首次雙擊 `.bat` 時 Windows SmartScreen 可能會顯示「Windows 已保護您的電腦」。在確認步驟 2 的 **SHA-256 完全吻合**後，點「其他資訊」→「仍要執行」，或改用上方的 PowerShell 指令直接啟動即可。
+>
+> **安全安裝提醒**：發行包已內建預先編譯完成的正式前端 `dist\`，不需再執行 `npm run build`。若你改採手動安裝套件，**切勿直接執行未加保護的 `npm install`**，請務必使用：
+> ```powershell
+> npm ci --ignore-scripts
+> npm rebuild esbuild
+> ```
 
 首次執行時腳本會依序自動完成並由**系統強制檢核**（任何一項未通過都會拒絕啟動）：
 1. 檢查 Node.js 22+、Python 3.11+、ffmpeg。
-2. 以 `npm ci --ignore-scripts` 安全安裝 Node 相依套件。
+2. 以 `npm ci --ignore-scripts` 安全安裝 Node 相依套件，並僅針對白名單套件執行 `npm rebuild esbuild`。
 3. 建立獨立虛擬環境 `telegram-voice-bot\.venv` 並以 `--require-hashes` 安裝正式版 Python 套件。
-4. 建立本機 `.env` 並鎖定 NTFS 權限，請你**隱藏輸入 `GEMINI_API_KEY`**。
+4. 建立本機 `.env` 並透過 `icacls` 鎖定 NTFS 僅限目前帳號存取，請你**隱藏輸入 `GEMINI_API_KEY`**。
 5. 請你輸入 **`ALLOWED_USER_IDS`**（**必填**，輸入你的純數字 Telegram User ID 或自訂正整數，系統會自動拒絕留空或可猜測的範例 ID `123456`）。
 6. 自動執行強制安全驗證（`node scripts/doctor.mjs` + 後端 `SecurityGate`）：若非本機監聽缺少 32 字元以上高強度 `WEB_API_TOKEN`、使用弱密碼、或未完成必要設定，**後端會直接拒絕啟動或回傳 HTTP 403 鎖定操作介面**。
-7. 全部通過後，直接以內建編譯好的正式前端（`dist\`）啟動伺服器於 `http://localhost:3000`。
+7. 全部通過後，直接以正式版前端（`dist\`）啟動伺服器於 `http://localhost:3000`。
 
 ---
 
@@ -72,7 +88,11 @@ Get-FileHash .\telegram-voice-bot-v2.2.0-windows.zip -Algorithm SHA256
 - **Web Bot 分頁**：支援文字聊天、麥克風語音辨識、多輪記憶與 Edge-TTS / Gemini TTS 語音回覆。
 - **圖解操作手冊**：隨附 `docs\USER_GUIDE_VISUAL.md`（看圖就會用，含去敏實機操作截圖）。
 
-隨時可在 PowerShell 執行環境與安全健檢（絕不印出金鑰明文）：
+> **瀏覽器麥克風權限與代理伺服器注意事項**：
+> - 瀏覽器只會在 **`http://localhost:3000`**（本機）或 **`https://`** 網址下開放麥克風錄音與即時語音。切勿使用明文區網 IP（如 `http://192.168.x.x:3000`），否則瀏覽器會禁用麥克風且後端也會因安全策略拒絕連線。
+> - 若你的電腦有設定公司／系統 Proxy，請在 Windows「設定 → 網路和網際網路 → Proxy」確認勾選 **「不要將 Proxy 伺服器用於近端（內部網路）位址」**，避免本機請求被附加 `X-Forwarded-For` 而觸發後端防偽造攔截（HTTP 403）。
+
+隨時可在 PowerShell 執行環境與安全健檢（輸出已自動去敏，絕不印出金鑰明文）：
 
 ```powershell
 npm run doctor
@@ -80,18 +100,48 @@ npm run doctor
 
 ---
 
-## 步驟 5：後端強制安全閘門說明
+## 步驟 5：後端強制安全閘門與常見排錯對照
 
-系統不再只靠文件提醒，以下規則皆由後端程式碼強制檢核並阻擋：
-- **`HOST` 非 `127.0.0.1` 或開啟 `TRUST_PROXY=1` 但無高強度 `WEB_API_TOKEN`（>= 32 字元隨機）** → 後端拒絕啟動。
-- **未設 `ALLOWED_USER_IDS` 或使用禁用 ID `123456`** → 後端鎖定所有 AI 對話、語音上傳與即時通話（HTTP 403）。
-- **對外公開部署**前另請參考 `docs\SECURITY_CHECKLIST.md` 設定 HTTPS 反向代理。
+系統不再只靠文件提醒，以下規則皆由後端程式碼強制檢核並阻擋；若啟動被擋或收到 `HTTP 403`，請對照下表處理：
+
+| 現象／錯誤識別碼 | 原因 | 修正方式 |
+|---|---|---|
+| `non_loopback_missing_web_token` 或 `trust_proxy_missing_web_token` | `HOST` 不是 `127.0.0.1` 或設了 `TRUST_PROXY=1`，但沒有 32 字元以上高強度 `WEB_API_TOKEN` | 本機使用請改回 `HOST=127.0.0.1` 並留空 `TRUST_PROXY`；遠端部署請在 PowerShell 產生高強度 Token：<br>`$b = New-Object byte[] 24; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToHexString($b)` 填入 `WEB_API_TOKEN` |
+| `allowed_user_ids_missing` 或 `allowed_user_ids_banned_default` | 未填 `ALLOWED_USER_IDS` 或使用了禁用範例值 `123456` | 在 `.env` 填入自己的純數字 ID（可多個，以逗號分隔），並重新啟動 |
+| `HTTP 403`（開本機網頁就被擋） | 系統 Proxy 把 `localhost` 繞到外部代理，附加了 `X-Forwarded-For` | 開啟 Windows Proxy 設定的「略過近端位址」選項 |
+| `Port 3000` 已被佔用 | 本機其他服務正在使用 3000 埠 | 在 `.env` 設定 `PORT=3001`（維持 `HOST=127.0.0.1`）後重啟 |
+| `python` / `ffmpeg` 找不到指令 | 剛安裝完尚未重開視窗，或安裝 Python 時未勾選加入 PATH | 關閉並重新開啟 PowerShell；若仍找不到，重新執行 Python 安裝程式勾選 `Add python.exe to PATH` |
+| `esbuild` 執行檔缺失錯誤 | 手動跑了 `npm ci --ignore-scripts` 但漏了重建 `esbuild` | 執行 `npm rebuild esbuild` 後重啟 |
+
+> 若計畫將系統**對外公開部署**，請務必先完整核對隨附的 `docs\SECURITY_CHECKLIST.md`（強制 HTTPS 反向代理、防火牆只開 443、不對外暴露 Redis 6379 與指標 9090）。
+
+---
+
+## 步驟 6：升級新版與防機密外洩注意事項
+
+- **安全升級新版**：請將新版 `.zip` 解壓到**全新的資料夾**，僅把舊資料夾的 `.env` 複製過去，並確認僅限目前帳號存取：
+  ```powershell
+  icacls .env /inheritance:r /grant:r "${env:USERNAME}:(R,W)"
+  ```
+  **切勿直接解壓覆蓋舊的 `node_modules` 或 `.venv`**，以免殘留舊版相依套件。
+- **回報問題／分享截圖前必查**：**絕對不要**把 `.env`、`telegram-voice-bot\.env` 或本機 `live-state.json` 貼上 GitHub Issue 或傳給他人；需要提供診斷資訊時，請貼上 `npm run doctor` 的去敏輸出即可。
+- **發行驗證流程透明化**：每一版正式發行在發布前皆自動通過完整 CI、Windows 實機啟動驗證、Linux 發行包解壓實測與負向安全閘門測試，詳見 `docs\release\RELEASE_PROCESS.md`。
 
 ---
 
 ## English Quick Steps
 
-1. Verify checksum in PowerShell: `Get-FileHash .\telegram-voice-bot-v2.2.0-windows.zip -Algorithm SHA256` and compare with `SHA256SUMS.txt`.
-2. Extract the ZIP and double-click `Start-Windows.bat` (or run `powershell -NoProfile -ExecutionPolicy Bypass -File .\start-win11.ps1`).
-3. Enter your `GEMINI_API_KEY` (masked input, saved with owner-only NTFS ACL on `.env`) and a mandatory numeric `ALLOWED_USER_IDS` (non-empty, `123456` rejected). The backend Security Gate automatically blocks startup or AI/voice requests if any mandatory security invariant is unmet.
-4. Open `http://localhost:3000` (bound strictly to `127.0.0.1` by default). Run `npm run doctor` anytime for preflight & security diagnostics.
+1. **Verify checksum in PowerShell** (delete immediately if hash mismatches):
+   ```powershell
+   Get-FileHash .\telegram-voice-bot-v2.2.0-windows.zip -Algorithm SHA256
+   ```
+   Compare with `SHA256SUMS.txt` from the official GitHub Release page.
+2. **Extract & run** (extract to a short path such as `C:\Apps\telegram-voice-bot`; pre-built `dist\` is bundled):
+   Double-click `Start-Windows.bat` or run:
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\start-win11.ps1
+   ```
+   *(If installing dependencies manually, always run `npm ci --ignore-scripts` followed by `npm rebuild esbuild` instead of plain `npm install`.)*
+3. **Complete mandatory security prompts**: Enter your `GEMINI_API_KEY` (masked input, locked via owner-only NTFS ACL on `.env`) and a non-empty numeric `ALLOWED_USER_IDS` (`123456` is rejected). The backend Security Gate automatically blocks startup or AI/voice requests (`HTTP 403`) if any security invariant is unmet.
+4. **Open `http://localhost:3000`** (bound strictly to `127.0.0.1` by default; required for browser microphone access). Bypass system proxies for local addresses. Run `npm run doctor` anytime for redacted diagnostics.
+5. **Upgrading**: Extract the new release into a fresh directory, copy only `.env`, and re-apply owner-only `icacls`. Never share `.env` or `live-state.json` when reporting issues.

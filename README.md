@@ -205,6 +205,7 @@ See [`LOAD_TEST_REPORT.md`](LOAD_TEST_REPORT.md) for benchmark methodology and l
 ## Documentation
 
 - [Visual Step-by-Step User Guide (圖解操作手冊・看圖就會用)](docs/USER_GUIDE_VISUAL.md)
+- [Release Install Guides — Linux](docs/release/INSTALL-LINUX.md) · [Windows 11](docs/release/INSTALL-WINDOWS.md) · [Release Verification & Assurance](docs/release/RELEASE_PROCESS.md)
 - [Pre-Deployment Security & Operations Checklist (部署前安全自我檢查清單)](docs/SECURITY_CHECKLIST.md)
 - [繁體中文完整使用手冊（新手友好）](README.zh-TW.md)
 - [Telegram Bot Technical Guide](telegram-voice-bot/README.md)
