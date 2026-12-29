@@ -40,3 +40,11 @@ def _no_external_network(monkeypatch):
         return real_connect(self, address)
 
     monkeypatch.setattr(socket.socket, "connect", guarded)
+
+
+@pytest.fixture(autouse=True)
+def _isolate_state_dir(tmp_path, monkeypatch):
+    """Isolate STATE_DIR per test so SQLite conversation history never leaks across runs."""
+    import bot.config
+
+    monkeypatch.setattr(bot.config, "STATE_DIR", tmp_path / "state")
