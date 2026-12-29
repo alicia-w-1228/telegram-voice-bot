@@ -1,0 +1,24 @@
+schema: spec-driven
+
+context: |
+  Project: telegram-voice-bot (Python Telegram Bot + Node.js/Express + React Web Voice Console)
+  Target hardware tiers: Tier-1 constrained (1 vCPU / 1 GB RAM, optional Redis) through Tier-2L (>4 GB RAM, Redis-enabled multi-bot).
+  Core engineering & security guardrails:
+  - Fail-closed access control & startup Security Gate (server/securityGate.ts).
+  - Zero-OOM bounded state (strict LRU + TTL + payload caps on 1C/1G hosts).
+  - Cross-language SSOT prompt-injection guard (telegram-voice-bot/bot/injection_rules.json).
+  - Zero-secret leakage: API keys and tokens remain in .env (0600) only; never rendered in plaintext in UI, logs, or Redis config payloads.
+  - OWASP Web Top 10 & OWASP LLM Top 10 alignment on every new endpoint, config knob, and LLM boundary.
+
+rules:
+  proposal:
+    - Map every GitHub Issue requirement against current main-branch implementation status (Done / Partial / Missing).
+    - Explicitly list affected capabilities and non-goals.
+    - Document any architectural divergence from draft issues (e.g., ADR for stack unification).
+  specs:
+    - Use canonical OpenSpec headers (## Purpose, ## ADDED/MODIFIED/REMOVED Requirements, ### Requirement:, #### Scenario:).
+    - Every Scenario MUST include explicit GIVEN/WHEN/THEN assertions and cover at least one failure or security boundary case.
+  design:
+    - Include architecture diagrams, trust boundaries, data schemas, failure/degradation modes, and 1C/1G memory impact.
+  tasks:
+    - Map every task to a capability requirement and include both unit and integration/security tests before completion.

@@ -16,13 +16,20 @@
 - [x] **清除最後一處舊模板名稱 `RepoFetch`** — `完成日期：2026-12-29`（PR #101–#102、`index.html`、`src/App.tsx`）
 - [x] **發布經 Linux + Windows 雙平台實機 Smoke Test 驗證之正式版 `v2.2.0`** — `完成日期：2026-12-29`（含 `SHA256SUMS.txt` 與 CycloneDX SBOM）
 - [x] **逐檔開啟比對全專案 23 份 Markdown 文件並修正所有與程式不相符之處** — `完成日期：2026-12-29`（同步 `README.md`、`README.zh-TW.md`、`README_LOCAL_RUN.md`、`.github/SECURITY.md`、`docs/安全設計與取捨.md`、`docs/開發安全規範.md`、`docs/開發者說明.md`、`telegram-voice-bot/README.md`、`telegram-voice-bot/VERSION_UPDATE.md`、`telegram-voice-bot/Spec_bot_management_web.md`、`refactory.md`、`LOAD_TEST_REPORT.md`）
-- [x] **移除 `Email / ZIP` 分頁、Gmail／Firebase OAuth 服務與後端專案 ZIP 動態打包端點** — `完成日期：2026-12-29`（刪除 `EmailDeliveryPanel.tsx`、`gmail.ts`、`googleAuth.ts`、移除 `/api/download/complete-zip` 與 `/web-voice-bot-complete.zip`，並卸載 `firebase` 精簡 147 個套件）
+- [x] **移除 `Email / ZIP` 分頁、Gmail／Firebase OAuth 服務與後端專案 ZIP 動態打包端點** — `完成日期：2026-12-29`（PR #104，刪除 `EmailDeliveryPanel.tsx`、`gmail.ts`、`googleAuth.ts`、移除 `/api/download/complete-zip` 與 `/web-voice-bot-complete.zip`，並卸載 `firebase` 精簡 147 個套件）
+- [x] **補齊雙平台發行安裝注意事項、發行驗證說明與 SemVer／Pre-release／每週定頻發版規範** — `完成日期：2026-12-29`（PR #105–#106，`docs/release/INSTALL-{LINUX,WINDOWS}.md`、`docs/release/RELEASE_PROCESS.md`、`.github/workflows/release.yml`）
+- [x] **修復 Issue #107（`npm start` 改用 `tsx server.ts`、將 `tsx` 移入 `dependencies` 並加入 CI 啟動煙霧測試）** — `完成日期：2026-12-29`（PR #108）
+- [x] **拍板 Issue #22 與 `Spec_bot_management_web.md` 路線（ADR-01）**：正式決議由現有 **Node/Express + React + Python** 完成動態管理後台與熱重載，不再另寫 ASP.NET Core 版本，並建立完整 OpenSpec 規格套件 `openspec/changes/align-issues-22-25-26/` — `完成日期：2026-12-29`
 
 ---
 
 ## 二、待辦事項（尚未執行，依優先順序排列）
 
-### 高優先（技術債與安全／測試覆蓋）
+### 高優先（已核准之 OpenSpec 需求與安全／測試強化）
+- [ ] **依已核准之 OpenSpec（`openspec/changes/align-issues-22-25-26/tasks.md`）實作 Issues #26、#25、#22** — `建立日期：2026-12-29`
+  - 說明：持久化多輪記憶（Redis / SQLite）、修復 Piper 音訊格式＋TTS 探測與備援、以及 Web 管理台到 Python Telegram Bot `< 1 秒` 零停機熱重載與去敏心跳日誌。
+- [ ] **補齊 OWASP Web + LLM 對照檢出的 4 項安全強化** — `建立日期：2026-12-29`
+  - 說明：`server.ts` 補上 CSP 與 HSTS 標頭、Web Gemini 補上 `maxOutputTokens` 上限、Python `opencode_client.py` 補上 `<user_message>` 邊界標籤與模型回覆機密／系統提示詞外洩攔截，並建立 `docs/OWASP_SECURITY_COMPLIANCE.md`。
 - [ ] **處理過時且未使用的 `bun.lock`** — `建立日期：2026-12-29`
   - 說明：`bun.lock` 已落後 `package.json` 且實際未使用，但目前 `scripts/check-malicious-packages.mjs` 與 `tests/unit/malicious-scan.test.ts` 仍讀取它；建議一併移除 `bun.lock` 並更新掃描腳本與測試。
 - [ ] **補齊 Express HTTP 路由層獨立整合測試檔（`tests/unit/server-routes.test.ts`）** — `建立日期：2026-12-29`
@@ -31,14 +38,13 @@
   - 說明：消除 `docs/測試覆蓋矩陣.md` 中剩餘的網頁端 ❌ 測試缺口。
 
 ### 中優先（程式碼架構重構與實機驗證）
-- [ ] **依 `refactory.md` 分批拆分大型檔案 `server.ts`（~3,868 行）與 `BotLiveConsole.tsx`（~3,520 行）** — `建立日期：2026-12-29`
+- [ ] **依 `refactory.md` 分批拆分大型檔案 `server.ts`（~3,730 行）與 `BotLiveConsole.tsx`（~3,400 行）** — `建立日期：2026-12-29`
   - 說明：拆成 routes / controllers / services 與 React hooks / 子元件，維持對外 API 與行為 100% 不變（並加回歸測試）。
 - [ ] **實機驗證 `DeveloperSetting/setup-dev-linux.sh` 與 `DeveloperSetting/setup-dev-mac.sh`** — `建立日期：2026-12-29`
   - 說明：目前 `start-linux.sh` 與 `start-win11.ps1` 已於 CI 實機驗證，但開發機初始化腳本尚未於獨立實機跑完一輪。
 - [ ] **提供去識別化真實語音樣本（`telegram-voice-bot/tests/fixtures/`）以補齊真實 STT / TTS 測試** — `建立日期：2026-12-29`
   - 說明：需由擁有者提供不含個人隱私的測試錄音檔。
 
-### 產品決策與新專案規劃
-- [ ] **拍板 `telegram-voice-bot/Spec_bot_management_web.md` 路線**：確認是否還需要另寫 ASP.NET Core 後台，或正式宣布以現行 Node/React Web Voice Console 取代並歸檔該規格 — `建立日期：2026-12-29`
-- [ ] **啟動新獨立專案：迷你版 LINE 一對一 WebRTC 即時語音通話平台 + SignalR / WebRTC / Opus / ICE 技術設計文件** — `建立日期：2026-12-29`
-  - 說明：待確認要連線 Google Cloud（Firebase Auth + Firestore + Cloud Run）部署上線版，或是先建置本機自架版本。
+### 新專案與可擴充模組規劃
+- [ ] **可切換身分驗證模組（Firebase Auth / Supabase Auth 一鍵切換）與新獨立專案「迷你版 LINE 一對一 WebRTC 即時語音通話平台」** — `建立日期：2026-12-29`
+  - 說明：待確認要建置於現有專案或新獨立專案，以及是否連線 Google Cloud Starter Tier 自動建立 Firebase 專案部署上線。
