@@ -33,7 +33,7 @@
    ```powershell
    winget install Gyan.FFmpeg
    ```
-4. **免費 Gemini API Key**：前往 https://aistudio.google.com/apikey 建立（免費額度即可使用）
+4. **Gemini API auth key**：請至 Google AI Studio（建議，https://aistudio.google.com/apikey）或 Google Cloud Console 建立 Gemini API 的 auth key（新格式可能以 `AQ.` 開頭，不限 `AIza` 前綴；依 [Google 文件](https://ai.google.dev/gemini-api/docs/api-key)，2026 年 9 月起已拒絕 Standard key）
 
 ---
 

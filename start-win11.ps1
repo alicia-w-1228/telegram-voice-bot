@@ -115,7 +115,7 @@ function Set-EnvValue([string]$filePath, [string]$keyName, [string]$newValue) {
 }
 
 $placeholderPattern = "^(MY_GEMINI_API_KEY|YOUR_API_KEY|YOUR_GEMINI_API_KEY|REPLACE_ME|CHANGEME|EXAMPLE|TEST|XXX+|TODO|<.*>)$"
-$validKeyChars = "^[A-Za-z0-9_-]{20,}$"
+$validKeyChars = "^[A-Za-z0-9._-]{20,}$"
 $existingKey = Get-EnvValue ".env" "GEMINI_API_KEY"
 if ([string]::IsNullOrWhiteSpace($existingKey)) {
     $existingKey = $env:GEMINI_API_KEY
@@ -123,8 +123,10 @@ if ([string]::IsNullOrWhiteSpace($existingKey)) {
 
 if ([string]::IsNullOrWhiteSpace($existingKey) -or ($existingKey -imatch $placeholderPattern) -or ($existingKey -notmatch $validKeyChars)) {
     Write-Output ""
-    Write-Output "尚未設定有效的 GEMINI_API_KEY（免費申請：https://aistudio.google.com/apikey）"
-    Write-Output "請直接貼上你的 Gemini API Key（輸入過程會自動隱藏，只寫入本機 .env）："
+    Write-Output "尚未設定有效的 GEMINI_API_KEY。"
+    Write-Output "請至 Google AI Studio（建議，https://aistudio.google.com/apikey）或 Google Cloud Console 建立 Gemini API 的 auth key。"
+    Write-Output "（支援 AQ. 等新格式 auth key；依 Google 文件，2026 年 9 月起已拒絕 Standard key）"
+    Write-Output "請直接貼上你的 Gemini API auth key（輸入過程會自動隱藏，只寫入本機 .env）："
     $secKey = Read-Host "GEMINI_API_KEY" -AsSecureString
     $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($secKey)
     try {
@@ -134,7 +136,7 @@ if ([string]::IsNullOrWhiteSpace($existingKey) -or ($existingKey -imatch $placeh
     }
 
     if ([string]::IsNullOrWhiteSpace($plainKey) -or ($plainKey -imatch $placeholderPattern) -or ($plainKey -notmatch $validKeyChars)) {
-        Write-Error "金鑰為空或格式無效（Gemini API Key 僅允許英數字與 _ -，且長度至少 20 字元）。請重新執行本腳本。"
+        Write-Error "金鑰為空或格式無效（Gemini API auth key 僅允許英數字與 . _ -，且長度至少 20 字元）。請重新執行本腳本。"
     }
     Set-EnvValue ".env" "GEMINI_API_KEY" $plainKey
     Write-Output "[OK] 已安全寫入本機 .env（已套用本機帳號專用權限）"

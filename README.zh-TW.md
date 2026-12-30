@@ -126,7 +126,7 @@ docker compose --profile telegram up -d
   powershell -NoProfile -ExecutionPolicy Bypass -File .\start-win11.ps1
   ```
 
-首次執行會引導以**隱藏輸入**填入 [Google AI Studio](https://aistudio.google.com/apikey) 申請的 `GEMINI_API_KEY`（免費額度即可開始測試）。隨時可執行 `npm run doctor` 檢查 Node、Python 虛擬環境、FFmpeg 與 `.env` 設定是否就緒。
+首次執行會引導以**隱藏輸入**填入於 [Google AI Studio](https://aistudio.google.com/apikey)（建議）或 **Google Cloud Console** 建立的 Gemini API **auth key**（支援 `AQ.` 等新格式；依 [Google 文件](https://ai.google.dev/gemini-api/docs/api-key)，2026 年 9 月起已拒絕 Standard key）。隨時可執行 `npm run doctor` 檢查 Node、Python 虛擬環境、FFmpeg 與 `.env` 設定是否就緒。
 
 ### 金鑰來源與 Token 快速對照（`GEMINI_API_KEY` vs `WEB_API_TOKEN`）
 
@@ -136,7 +136,7 @@ docker compose --profile telegram up -d
 
 | 環境變數 | 用途 | 取得與設定方式 |
 |---|---|---|
-| **`GEMINI_API_KEY`** | 後端呼叫 Gemini 模型（文字／語音／即時通話 Live） | 至 [Google AI Studio](https://aistudio.google.com/apikey) 免費申請 → 填入本機 `.env` 或雲端 **Secrets**。 |
+| **`GEMINI_API_KEY`** | 後端呼叫 Gemini 模型（文字／語音／即時通話 Live） | 請至 [Google AI Studio](https://aistudio.google.com/apikey)（建議）或 **Google Cloud Console** 建立 Gemini API 的 **auth key** → 填入本機 `.env` 或雲端 **Secrets**（支援 `AQ.` 等新格式，不限 `AIza` 前綴；2026 年 9 月起已拒絕 Standard key）。 |
 | **`WEB_API_TOKEN`** | 保護非本機／反向代理（含 AI Studio 預覽）的 `/api/*` 與 `/metrics` 存取權限 | **您自行產生的 32+ 字元隨機管理密碼**（執行 `openssl rand -hex 32`）— **這不是 Telegram 或 Gemini 金鑰**。非本機未設定時後端回 **HTTP 403**；已設定但未帶或帶錯 Bearer 時回 **HTTP 401**（瀏覽器跳出「需要 API Token」視窗時填入此密碼，僅暫存於分頁 `sessionStorage`）。 |
 | **`ALLOWED_USER_IDS`** | Fail-Closed 使用者白名單（逗號分隔正整數） | 填入您的純數字 Telegram User ID 或自訂正整數（禁止留空或使用範例值 `123456`）。 |
 | **`CSP_FRAME_ANCESTORS`** *（選用）* | 允許受信任的 iframe 預覽網域嵌入 | 預設最嚴格 `'none'` 並附加 `X-Frame-Options: DENY`；僅於需要 iframe 預覽時設定（例如 `'self' https://aistudio.google.com`）。 |

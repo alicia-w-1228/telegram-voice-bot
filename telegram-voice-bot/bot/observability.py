@@ -674,6 +674,7 @@ MAX_ERROR_MESSAGE_CHARS = 300
 
 _EXTRA_SECRET_PATTERNS: tuple[tuple[str, str], ...] = (
     (r"AIza[0-9A-Za-z_-]{35}", "***REDACTED***"),
+    (r"\bAQ\.[0-9A-Za-z._-]{20,}\b", "***REDACTED***"),
     (r"ghp_[0-9A-Za-z]{36}", "***REDACTED***"),
     (r"github_pat_[0-9A-Za-z_]{20,}", "***REDACTED***"),
     (r"\bsk-[0-9A-Za-z_-]{20,}\b", "***REDACTED***"),

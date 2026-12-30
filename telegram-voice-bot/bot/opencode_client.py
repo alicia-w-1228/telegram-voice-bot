@@ -27,6 +27,7 @@ MAX_BOT_REPLY_CHARS = 4000
 _USER_TAG_RE = re.compile(r"</?user_message>", re.IGNORECASE)
 _OUTPUT_SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"AIza[0-9A-Za-z_-]{35}"), "***REDACTED_API_KEY***"),
+    (re.compile(r"\bAQ\.[0-9A-Za-z._-]{20,}\b"), "***REDACTED_API_KEY***"),
     (re.compile(r"ghp_[0-9A-Za-z]{36}"), "***REDACTED_GH_TOKEN***"),
     (re.compile(r"github_pat_[0-9A-Za-z_]{20,}"), "***REDACTED_GH_TOKEN***"),
     (re.compile(r"\bsk-[0-9A-Za-z_-]{20,}\b"), "***REDACTED_SECRET***"),
@@ -280,13 +281,14 @@ async def chat(
 _SUSPICIOUS_TAIL_RE = re.compile(
     r"(?:^|(?<![0-9A-Za-z_]))(?:"
     r"AIza[0-9A-Za-z_-]{0,35}"
+    r"|AQ\.[0-9A-Za-z._-]{0,60}"
     r"|ghp_[0-9A-Za-z]{0,36}"
     r"|github_pat_[0-9A-Za-z_]{0,60}"
     r"|sk-[0-9A-Za-z_-]{0,60}"
     r"|\d{8,10}(?::[A-Za-z0-9_-]{0,50})?"
     r"|rediss?://[^\s]{0,120}"
     r"|-----BEGIN[\s\S]{0,4000}"
-    r"|AI|AIz|ghp|github_|github_p|github_pa|sk-|redis:|rediss:|redis:/|rediss:/"
+    r"|AI|AIz|AQ|ghp|github_|github_p|github_pa|sk-|redis:|rediss:|redis:/|rediss:/"
     r"|-----B|-----BE|-----BEG|-----BEGI"
     r"|UNTR|UNTRU|UNTRUS|UNTRUST|UNTRUSTE|UNTRUSTED[A-Z_]{0,30}"
     r")$"

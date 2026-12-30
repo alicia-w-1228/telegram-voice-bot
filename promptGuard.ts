@@ -94,6 +94,7 @@ export function wrapUntrustedUserMessage(text: string): string {
 
 const OUTPUT_SECRET_PATTERNS: Array<[RegExp, string]> = [
   [/AIza[0-9A-Za-z_-]{35}/g, '***REDACTED_API_KEY***'],
+  [/\bAQ\.[0-9A-Za-z._-]{20,}\b/g, '***REDACTED_API_KEY***'],
   [/ghp_[0-9A-Za-z]{36}/g, '***REDACTED_GH_TOKEN***'],
   [/github_pat_[0-9A-Za-z_]{20,}/g, '***REDACTED_GH_TOKEN***'],
   [/\bsk-[0-9A-Za-z_-]{20,}\b/g, '***REDACTED_SECRET***'],

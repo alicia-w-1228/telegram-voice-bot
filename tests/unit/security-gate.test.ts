@@ -192,4 +192,43 @@ describe('Backend Security Gate enforcement', () => {
       assert.ok(insecureHttpRemote.violations.some((v) => v.id === 'non_loopback_insecure_app_url'));
     });
   });
+
+  it('accepts AQ.-prefixed Gemini auth keys without requiring AIza prefix and reports consistent remediation (Issue #148)', () => {
+    withTempDir((dir) => {
+      const missingKey = evaluateSecurityGate({
+        host: '127.0.0.1',
+        rootDir: dir,
+        checkGitTrackedEnv: false,
+        env: {
+          ALLOWED_USER_IDS: '10001',
+        },
+      });
+      const violation = missingKey.violations.find((v) => v.id === 'gemini_api_key_missing');
+      assert.ok(violation, 'Expected gemini_api_key_missing violation');
+      assert.ok(violation.remediation.includes('Google AI Studio'));
+      assert.ok(violation.remediation.includes('Google Cloud Console'));
+      assert.ok(violation.remediation.includes('auth key'));
+      assert.ok(violation.remediation.includes('2026 年 9 月'));
+
+      const syntheticAuthValue = ['AQ', `Ab8RN6Fixture${'0'.repeat(20)}`].join('.');
+      const validAuthKey = evaluateSecurityGate({
+        host: '127.0.0.1',
+        rootDir: dir,
+        checkGitTrackedEnv: false,
+        env: {
+          GEMINI_API_KEY: syntheticAuthValue,
+          ALLOWED_USER_IDS: '10001',
+        },
+      });
+      assert.equal(validAuthKey.startupPassed, true);
+      assert.equal(validAuthKey.passed, true);
+      assert.equal(validAuthKey.violations.length, 0);
+
+      // Verify startup script allowlists also permit the '.' in AQ. auth keys
+      const linuxScript = fs.readFileSync(path.resolve(process.cwd(), 'start-linux.sh'), 'utf-8');
+      const winScript = fs.readFileSync(path.resolve(process.cwd(), 'start-win11.ps1'), 'utf-8');
+      assert.ok(linuxScript.includes('^[A-Za-z0-9._-]{20,}$'));
+      assert.ok(winScript.includes('^[A-Za-z0-9._-]{20,}$'));
+    });
+  });
 });

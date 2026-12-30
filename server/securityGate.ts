@@ -239,7 +239,8 @@ function checkGeminiAndAllowlist(env: NodeJS.ProcessEnv): SecurityViolation[] {
       phase: 'runtime',
       title: '尚未設定 GEMINI_API_KEY',
       reason: '未設定有效的伺服器端 GEMINI_API_KEY，系統禁止執行 AI 與即時語音呼叫。',
-      remediation: '請在 .env 設定從 https://aistudio.google.com/apikey 取得的真實金鑰後重啟伺服器。',
+      remediation:
+        '請至 Google AI Studio（建議，https://aistudio.google.com/apikey）或 Google Cloud Console 建立 Gemini API 的 auth key，寫入 .env（或雲端 Secrets）後重啟伺服器（依 Google 文件，2026 年 9 月起已拒絕 Standard key）。',
     });
   } else if (WEAK_PLACEHOLDER_RE.test(rawKey) || /\s/.test(rawKey) || rawKey.length < 20) {
     violations.push({
@@ -247,7 +248,8 @@ function checkGeminiAndAllowlist(env: NodeJS.ProcessEnv): SecurityViolation[] {
       phase: 'startup',
       title: 'GEMINI_API_KEY 為無效或範例佔位字',
       reason: '偵測到 GEMINI_API_KEY 包含空白、過短或為範例佔位字。',
-      remediation: '請將 .env 中的 GEMINI_API_KEY 替換為真實有效的 API Key 後重啟伺服器。',
+      remediation:
+        '請至 Google AI Studio（建議，https://aistudio.google.com/apikey）或 Google Cloud Console 建立真實有效的 Gemini API auth key 寫入 .env 後重啟伺服器（支援 AQ. 等新格式，2026 年 9 月起已拒絕 Standard key）。',
     });
   }
 
