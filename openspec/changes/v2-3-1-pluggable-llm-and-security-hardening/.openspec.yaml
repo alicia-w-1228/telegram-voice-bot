@@ -1,0 +1,31 @@
+schema: spec-driven
+created: "2026-12-30"
+status: completed
+completed: "2026-12-30"
+baseline_commit: "8ef8e71"
+implemented_commit: "c42a463"
+related_issues:
+  - 113
+  - 117
+  - 128
+  - 129
+  - 132
+  - 135
+  - 138
+  - 140
+  - 141
+  - 146
+  - 148
+  - 150
+related_prs:
+  - 131
+  - 137
+  - 142
+  - 143
+  - 144
+  - 145
+  - 147
+  - 149
+  - 151
+  - 159
+  - 160
