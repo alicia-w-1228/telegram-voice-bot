@@ -40,8 +40,8 @@ This proposal defines a **pluggable, zero-LLM, 1C/1G-safe** audio transcription 
 
 2. **Pluggable Non-LLM ASR Engine Abstraction (`pluggable-stt-provider`)**
    - Unified `STT_PROVIDER=auto|whisper_cpp|faster_whisper|http_whisper|gemini` interface (with this feature strictly invoking non-LLM backends):
-     - **`whisper_cpp` (Recommended for Tier-1 1C/1G)**: Native C++ `whisper-cli` + quantized GGML models (`tiny`/`base`/`small`) with `-t 1` single-thread lock and minimal RAM (~120 MB RSS for `tiny` Q5_1 per upstream docs `[Estimated — Unmeasured]`, zero PyTorch bloat).
-     - **`faster_whisper` (Recommended for >= 2 GB RAM / Desktop)**: Optional Python CTranslate2 INT8 backend (no PyTorch) with built-in Silero VAD and strong Traditional Chinese accuracy.
+     - **`whisper_cpp` (Recommended for Tier-1 1C/1G)**: Native C++ `whisper-cli` (`980 KB` compiled binary `[Measured]`) + quantized GGML models with `-t 1` single-thread lock, zero PyTorch/CUDA bloat, and lowest RAM (`tiny-q5_1` Peak RSS **`124.9–185.5 MiB`** `[Measured]`, `base-q5_1` **`192.6–254.0 MiB`** `[Measured]`; `base-q5_1` yields dramatically higher Mandarin accuracy than `tiny` while staying safely within 1C/1G limits).
+     - **`faster_whisper` (Recommended for >= 2 GB RAM / Desktop)**: Optional Python CTranslate2 INT8 backend (no PyTorch) — **2.3x–3.3x faster** than `whisper.cpp` on a single core `[Measured]` with built-in Silero VAD, at higher Peak RSS (`tiny-int8` **`264.8–350.6 MiB`**, `base-int8` **`353.4–454.2 MiB`**, `small-int8` **`761.6–911.7 MiB`** `[Measured]`).
      - **`http_whisper` (No local inference RAM `[Design Property]`)**: SSRF-guarded OpenAI-compatible `/v1/audio/transcriptions` client for self-hosted `whisper.cpp --server` / `faster-whisper-server` or dedicated remote ASR servers (non-LLM).
    - New zero-secret readiness probe `GET /api/bot/stt/probe` (mirroring `GET /api/bot/tts/probe`).
    - Optionally lets Web Bot mic voice chat (`/api/bot/voice*`) use the same non-LLM `STTProvider` instead of Gemini STT.
