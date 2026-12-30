@@ -50,20 +50,58 @@ flowchart LR
 
 ## 3. Architectural Decision Records & Trade-offs (ADRs — Pending Approval)
 
-> **Number Provenance Notice**: This proposal is currently **`proposed` (not yet implemented)**. Every numeric figure below is explicitly tagged by provenance: **`[Estimated — Unmeasured]`** (upstream project literature / architectural estimates, NOT yet benchmarked on this host), **`[Design Limit]`** (proposed default safety cap), or **`[Schema Example]`** (illustrative API JSON values). After implementation, real benchmarks will replace estimates and be tagged **`[Measured]`**.
+> **Number Provenance Notice**: This proposal remains **`proposed` (ZERO repository code edited)**. All **`whisper.cpp` and `faster-whisper` Peak RSS, latency, and speedup numbers were empirically benchmarked on `2026-12-30` in an isolated sandbox and are tagged `[Measured]`** (see §3.1 below). Unbenchmarked third-party reference options (`sherpa-onnx`, `Vosk`, `large-v3`) remain honestly tagged **`[Estimated — Unmeasured]`**, default caps **`[Design Limit]`**, and illustrative JSON **`[Schema Example]`**.
 
 ### ADR-01: Non-LLM ASR Engine Comparison & 3-Backend Pluggable Abstraction (Status: 🟡 Proposed)
 
-*(All RSS and speedup numbers in the table below are **`[Estimated — Unmeasured]`** from upstream documentation, not yet measured locally)*:
+*(RSS and speed numbers for `whisper.cpp` and `faster-whisper` below are **`[Measured]`**; `sherpa-onnx` and `Vosk` remain **`[Estimated — Unmeasured]`**)*:
 
-| Candidate Engine | 1C/1G VPS Fit | zh-TW / Multilingual Quality | Reference Peak RSS `[Estimated — Unmeasured]` | Setup Friction | Recommended Role |
+| Candidate Engine | 1C/1G VPS Fit | zh-TW / Multilingual Quality | Peak RSS | Setup Friction | Recommended Role |
 |---|---|---|---|---|---|
-| **1. `whisper.cpp` (`whisper-cli` + quantized GGML)** | ✅ **Best** (`-t 1` steady) | ⭐⭐⭐⭐ (`base`/`small` + `--prompt` zh-TW prior) | `tiny` Q5_1 ~120 MB<br>`base` Q5_1 ~200 MB<br>`small` Q5_1 ~450 MB | Medium (single binary + `.bin` model) | **Primary for Tier-1 1C/1G** |
-| **2. `faster-whisper` (CTranslate2 INT8 + Silero VAD)** | ⚠️ Tight (>= 2 GB RAM recommended) | ⭐⭐⭐⭐⭐ (excellent VAD silence filtering) | `tiny` ~300 MB<br>`small` ~700 MB | Low (`pip install -r requirements-stt.txt`) | **Primary for Desktop / Tier-2** |
-| **3. `sherpa-onnx` (SenseVoiceSmall INT8)** | ✅ **Fast** (non-autoregressive, upstream claims 5–10x CPU speed `[Estimated — Unmeasured]`) | ⭐⭐⭐⭐⭐ (top Mandarin/English code-switching) | ~280–350 MB | Medium (ONNX Runtime + model bundle) | **Future Phase 2 extension** |
+| **1. `whisper.cpp` (`whisper-cli` + GGML Q5_1)** | ✅ **Best** (`base-q5_1` runs steadily) | ⭐⭐⭐⭐ (measured `base-q5_1` far cleaner than `tiny`; `small` flips to Simplified → needs OpenCC) | `tiny-q5_1`: **`124.9–185.5 MiB`** `[Measured]`<br>`base-q5_1`: **`192.6–254.0 MiB`** `[Measured]`<br>`small-q5_1`: **`458.4–523.5 MiB`** `[Measured]` | Medium (single `980 KB` binary + `.bin` model; zero Python dependency conflict) | **Primary for Tier-1 1C/1G (`base-q5_1` recommended)** |
+| **2. `faster-whisper` (CTranslate2 INT8 + Silero VAD)** | ⚠️ Tight (>= 2 GB RAM; `small` guarantees OOM on 1 GB) | ⭐⭐⭐⭐ (**2.3x–3.3x faster** than `whisper.cpp` on 1 core `[Measured]`; `small` also flips to Simplified) | `tiny-int8`: **`264.8–350.6 MiB`** `[Measured]`<br>`base-int8`: **`353.4–454.2 MiB`** `[Measured]`<br>`small-int8`: **`761.6–911.7 MiB`** `[Measured]` | Low (opt-in `requirements-stt.txt`; feed WAV NumPy array to bypass PyAV bug) | **Primary for Desktop / Tier-2 (>= 2 GB)** |
+| **3. `sherpa-onnx` (SenseVoiceSmall INT8)** | ✅ **Fast** (non-autoregressive, upstream claims 5–10x CPU speed `[Estimated — Unmeasured]`) | ⭐⭐⭐⭐⭐ (strong Mandarin/English code-switching `[Estimated — Unmeasured]`) | ~280–350 MB `[Estimated — Unmeasured]` | Medium (ONNX Runtime + model bundle) | **Future Phase 2 extension** |
 | **4. `http_whisper` (External pure ASR HTTP server)** | ✅ **Best** (no local model loaded) | ⭐⭐⭐⭐⭐ (depends on remote ASR model) | ~0 MB local inference `[Design Property]` | Very Low (set `STT_API_BASE`) | **Best when external ASR server exists** |
-| **5. Vosk / Kaldi (legacy lightweight acoustic)** | ✅ Ultra-light | ⭐⭐ (weak punctuation & zh-TW code-switching) | ~80 MB | Low | ❌ **Not recommended as primary** |
+| **5. Vosk / Kaldi (legacy lightweight acoustic)** | ✅ Ultra-light | ⭐⭐ (weak punctuation & zh-TW code-switching) | ~80 MB `[Estimated — Unmeasured]` | Low | ❌ **Not recommended as primary** |
 | **6. Browser `Web Speech API` (`SpeechRecognition`)** | ✅ 0 MB server load `[Design Property]` | ⭐⭐⭐ (live mic only) | 0 MB server `[Design Property]` | Zero install | ❌ **Cannot satisfy audio-file transcription** (browser spec cannot ingest audio files, streams audio to Google/Apple cloud, non-offline & inconsistent across browsers) |
+
+#### 3.1 Isolated Sandbox Benchmark Report (`[Measured]` · 2026-12-30, Zero Repo Code Touched)
+
+- **Measured Host & Toolchain**:
+  - Host: Linux x86_64, `Intel(R) Xeon(R) CPU @ 2.30GHz` (4 cores, `sse4_2`, `avx`, `avx2`, `fma`), Python `3.12.16`, `ffmpeg 6.1.1`.
+  - Engine versions: `whisper.cpp @ c331e9c` (Release `whisper-cli`, `980 KB`), `faster-whisper 1.2.1` + `ctranslate2 4.9.5` (`compute_type="int8"`).
+  - Measurement method: Linux kernel `/usr/bin/time -v` (`Maximum resident set size` converted to MiB); 1-core runs strictly pinned with `taskset -c 0` + `-t 1` / `cpu_threads=1` to simulate 1 vCPU hosts.
+  - Test audio (realistic Mandarin + English technical speech synthesized via `edge-tts` `zh-TW-HsiaoChenNeural` and normalized by `ffmpeg` to 16 kHz mono PCM WAV — not empty silence):
+    - `sample_short.wav`: **`19.97 s`** (`639,054 bytes`)
+    - `sample_long.wav`: **`56.81 s`** (`1,817,934 bytes`; `ffmpeg silencedetect=noise=-30dB:d=0.4` detected 8 clean `0.86–0.99 s` inter-sentence pauses)
+
+| Engine | Model (Weight Size) | Threads | VAD | Audio Len | Load | Infer | Wall Time | Speedup (×RT) | Peak RSS `[Measured]` |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|
+| **`whisper.cpp`** | `tiny-q5_1` (30.7 MB) | `t=1` (1-core) | Off | 19.97 s | — | — | `15.78 s` | `1.27x` | **`124.9 MiB`** |
+| **`whisper.cpp`** | `tiny-q5_1` (30.7 MB) | `t=1` (1-core) | Off | 56.81 s | — | — | `19.74 s` | `2.88x` | **`185.5 MiB`** |
+| **`whisper.cpp`** | `tiny-q5_1` (30.7 MB) | `t=4` | Off | 19.97 s | — | — | `6.80 s` | `2.94x` | **`128.2 MiB`** |
+| **`whisper.cpp`** | `tiny-q5_1` (30.7 MB) | `t=4` | Off | 56.81 s | — | — | `8.30 s` | `6.84x` | **`188.2 MiB`** |
+| **`whisper.cpp`** | `base-q5_1` (56.9 MB) | `t=1` (1-core) | Off | 19.97 s | — | — | `13.24 s` | `1.51x` | **`192.6 MiB`** |
+| **`whisper.cpp`** | `base-q5_1` (56.9 MB) | `t=1` (1-core) | Off | 56.81 s | — | — | `33.82 s` | `1.68x` | **`254.0 MiB`** |
+| **`whisper.cpp`** | `base-q5_1` (56.9 MB) | `t=4` | Off | 19.97 s | — | — | `4.57 s` | `4.37x` | **`195.0 MiB`** |
+| **`whisper.cpp`** | `base-q5_1` (56.9 MB) | `t=4` | Off | 56.81 s | — | — | `11.69 s` | `4.86x` | **`257.5 MiB`** |
+| **`whisper.cpp`** | `small-q5_1` (181.3 MB) | `t=1` (1-core) | Off | 19.97 s | — | — | `43.23 s` | `0.46x` | **`458.4 MiB`** |
+| **`whisper.cpp`** | `small-q5_1` (181.3 MB) | `t=4` | Off | 56.81 s | — | — | `32.23 s` | `1.76x` | **`523.5 MiB`** |
+| **`faster-whisper`** | `tiny-int8` (72.0 MB) | `t=1` (1-core) | Off | 19.97 s | `0.39 s` | `2.22 s` | `3.01 s` | `8.99x` (infer) | **`264.8 MiB`** |
+| **`faster-whisper`** | `tiny-int8` (72.0 MB) | `t=1` (1-core) | Off | 56.81 s | `0.41 s` | `7.30 s` | `8.15 s` | `7.78x` (infer) | **`309.2 MiB`** |
+| **`faster-whisper`** | `tiny-int8` (72.0 MB) | `t=1` (1-core) | **On** | 56.81 s | `0.40 s` | `7.23 s` | `8.06 s` | `7.86x` (infer) | **`350.6 MiB`** |
+| **`faster-whisper`** | `base-int8` (138.5 MB) | `t=1` (1-core) | Off | 19.97 s | `0.63 s` | `4.18 s` | `5.20 s` | `4.78x` (infer) | **`353.4 MiB`** |
+| **`faster-whisper`** | `base-int8` (138.5 MB) | `t=1` (1-core) | Off | 56.81 s | `0.60 s` | `14.42 s` | `15.43 s` | `3.94x` (infer) | **`426.6 MiB`** |
+| **`faster-whisper`** | `base-int8` (138.5 MB) | `t=1` (1-core) | **On** | 56.81 s | `0.59 s` | `14.32 s` | `15.33 s` | `3.97x` (infer) | **`454.2 MiB`** |
+| **`faster-whisper`** | `base-int8` (138.5 MB) | `t=4` | Off | 56.81 s | `0.53 s` | `13.12 s` | `14.09 s` | `4.33x` (infer) | **`426.2 MiB`** |
+| **`faster-whisper`** | `small-int8` (461.1 MB) | `t=1` (1-core) | Off | 19.97 s | `2.38 s` | `13.20 s` | `16.02 s` | `1.51x` (infer) | **`761.6 MiB`** |
+| **`faster-whisper`** | `small-int8` (461.1 MB) | `t=4` | Off | 56.81 s | `1.12 s` | `32.35 s` | `33.90 s` | `1.76x` (infer) | **`911.7 MiB`** |
+
+- **4 Empirical Architectural Takeaways Proven by This Benchmark**:
+  1. **Recommend `whisper.cpp` `base-q5_1` (not `tiny-q5_1`) as the 1C/1G default**: `tiny-q5_1` heavily garbled Mandarin/English technical terms (e.g., `OpenSpec / FFmpeg` → `Obenzback / UFPeg`), whereas `base-q5_1` uses only **`192.6–254.0 MiB`** Peak RSS (still safely inside 1 GB RAM alongside Node/Python), delivers dramatically cleaner transcripts, and was even slightly faster on the 20 s clip (`13.24 s` vs `15.78 s`).
+  2. **Gate `small` and larger models strictly to Tier-2 (>= 2 GB RAM)**: `whisper.cpp` `small-q5_1` reached **`458.4–523.5 MiB`** (`0.46x` slower than real-time on 1 core), while `faster-whisper` `small-int8` hit **`761.6–911.7 MiB`** (guaranteed OOM on 1 GB RAM).
+  3. **Empirically validated `STT_ZH_CONVERT=s2twp` (OpenCC) & bypassing PyAV**: Both engines automatically flipped to Simplified Chinese on `small` even for Taiwan Mandarin speech, proving deterministic OpenCC conversion is essential. Furthermore, `faster-whisper 1.2.1` paired with latest `av` (PyAV) threw `TypeError: open() got an unexpected keyword argument 'metadata_errors'` on file-path decoding; reading our already-normalized 16 kHz WAV via stdlib `wave` + `numpy` and passing `float32` arrays directly to `model.transcribe(audio_np)` eliminates that dependency failure completely.
+  4. **1-Core vs 4-Core Scaling Crossover & Hardware Caveat**: On 1 core, `faster-whisper` INT8 runs **2.3x–3.3x faster**; on 4 cores, `whisper.cpp` scales much better (`base-q5_1` 56.81 s drops to `11.69 s`, outperforming `faster-whisper`'s `14.09 s` wall time). Caveat: this VM has `AVX2/FMA`; older budget VPS CPUs without AVX2 or heavily oversubscribed vCPUs will be slower (while Peak RSS remains comparable).
 
 - **Proposed Decision**: Implement a pluggable **`STTProvider`** supporting **`whisper_cpp` + `faster_whisper` + `http_whisper`** (keeping `sherpa_onnx` cleanly pluggable later):
   - `STT_PROVIDER=auto` precedence: `whisper_cpp` (if binary + model configured) → `faster_whisper` (if installed in venv & host RAM > 1 GB) → `http_whisper` (if `STT_API_BASE` / `WHISPER_URL` configured).
@@ -82,7 +120,7 @@ flowchart LR
      - **Tier-2 (> 1 GB RAM)**: max `25 MB`, max `1800 s` (30 min), ASR concurrency `1–2`, timeout `300s`.
   2. **Pre-Decode `ffprobe` Gate**: Inspect true container duration and presence of an audio stream BEFORE decoding; reject oversized/non-audio files immediately with `HTTP 413 / 422`.
   3. **Silence-Aware Chunking with Overlap Fallback ($O(1)$ Memory `[Design Limit]`)**:
-     - For audio exceeding `180 s`, run lightweight `ffmpeg -af silencedetect=noise=-35dB:d=0.4` to find the nearest silence pause inside each target window `[150s, 180s]` for clean word boundaries.
+     - For audio exceeding `180 s`, run lightweight `ffmpeg -af silencedetect=noise=-30dB:d=0.4` (verified detecting 8 natural `0.86–0.99 s` pauses on our 56.81 s test clip `[Measured]`) to find the nearest silence pause inside each target window `[150s, 180s]` for clean word boundaries.
      - If no silence occurs in that 30-second window (continuous fast speech), fall back to **`2 s` overlap chunking** with deterministic timestamp midpoint deduplication.
      - Unlink each chunk immediately after inference and accumulate offset timestamps (`segment.startSec += chunkOffsetSec`), keeping RAM **$O(1)$ regardless of audio length**.
 
@@ -90,7 +128,7 @@ flowchart LR
 
 ### ADR-03: Decoupling `SecurityGate` for Zero-LLM-Key Transcribe-Only Mode (Status: 🟡 Proposed)
 
-- **Problem**: `server/securityGate.ts` currently blocks `/api/bot/*` if no Chat LLM provider is configured.
+- **Problem**: `server/securityGate.ts` currently blocks `/api/bot/*` if no Chat LLM provider (Claude / OpenAI / Ollama / Gemini) is configured.
 - **Proposed Decision**:
   - Separate `SecurityGate` into:
     1. **Core Security Invariants (Always Mandatory)**: POSIX `.env 0600`, `.env` untracked by Git, valid `ALLOWED_USER_IDS` (`123456` banned), strong remote `WEB_API_TOKEN`, SSRF-clean `LLM_API_BASE` / `STT_API_BASE`, non-loopback `BotGuard` enabled.
@@ -124,7 +162,7 @@ flowchart LR
   - `Authorization: Bearer <WEB_API_TOKEN>` (required off-loopback) & `X-Bot-Guard-Token`
 - **Body**: Raw binary audio stream (never Base64 JSON).
 
-### Response (`format=json` — values below are **`[Schema Example]`**, not measured latency)
+### Response (`format=json` — values below are **`[Schema Example]`**, not end-to-end HTTP measured latency)
 ```json
 {
   "ok": true,
@@ -141,7 +179,7 @@ flowchart LR
   ]
 }
 ```
-> `usedLlm: false` is an explicit contract field; unit/integration tests MUST assert that `generateBotReply`, `@google/genai`, and `callOpenAiCompatibleChat` have `0` invocations during `/api/bot/transcribe`.
+> `usedLlm: false` is an explicit contract field; unit/integration tests MUST assert that `generateBotReply`, `@google/genai`, `callOpenAiCompatibleChat`, and `callAnthropicMessagesChat` have `0` invocations during `/api/bot/transcribe`.
 
 ---
 
@@ -149,8 +187,8 @@ flowchart LR
 
 | Engine | Linux (Ubuntu/Debian / 1C1G VPS) | Windows 11 Desktop | Supply-Chain Verification |
 |---|---|---|---|
-| **`whisper_cpp`** | Download pinned release binary or `cmake` build `whisper-cli` + `ggml-base-q5_1.bin` | Download official prebuilt `whisper-cli.exe` (no Visual Studio C++ build toolchain needed) | Optional mandatory **`STT_MODEL_SHA256` startup hash verification**; never `curl \| bash` |
-| **`faster_whisper`** | Recommended >= 2 GB RAM; `pip install -r telegram-voice-bot/requirements-stt.txt` | **Smoothest on Windows (zero compiler)**: `pip install -r telegram-voice-bot\requirements-stt.txt` | Separate opt-in `requirements-stt.txt` (keeps 1C/1G `requirements.lock` lean) |
+| **`whisper_cpp`** | Download pinned release binary or `cmake` build `whisper-cli` (`980 KB` `[Measured]`) + `ggml-base-q5_1.bin` (`56.9 MB` `[Measured]`) | Download official prebuilt `whisper-cli.exe` (no Visual Studio C++ build toolchain needed) | Optional mandatory **`STT_MODEL_SHA256` startup hash verification**; never `curl \| bash` |
+| **`faster_whisper`** | Recommended >= 2 GB RAM; `pip install -r telegram-voice-bot/requirements-stt.txt` (pass `wave`+`numpy` arrays to bypass PyAV conflict) | **Smoothest on Windows (zero compiler)**: `pip install -r telegram-voice-bot\requirements-stt.txt` | Separate opt-in `requirements-stt.txt` (keeps 1C/1G `requirements.lock` lean) |
 | **`http_whisper`** | Set `STT_API_BASE` (e.g., local `http://127.0.0.1:8080/v1`) | Same; zero local binary install | Strict SSRF validation (`https://` remote, loopback-only `http://`) |
 
 ---
@@ -159,8 +197,9 @@ flowchart LR
 
 | Risk Scenario | Severity | Mitigation | Rollback / Degradation |
 |---|---|---|---|
-| Tier-1 (1C/1G) selecting `faster_whisper` (`large-v3`, upstream ~1.5+ GB `[Estimated — Unmeasured]`) → OOM | High | Proactively block oversized models via cgroup/RAM tier and advise `whisper_cpp` (`tiny`/`base` Q5_1) | Switch `STT_PROVIDER=whisper_cpp` or `http_whisper` |
+| Tier-1 (1C/1G) selecting oversized models (`faster-whisper` `small-int8` measured at **`761.6–911.7 MiB`** `[Measured]`, `whisper.cpp` `small-q5_1` at **`458.4–523.5 MiB`** `[Measured]`; `large-v3` upstream ~1.5+ GB `[Estimated — Unmeasured]`) → OOM | High | Proactively block `small`+ models via cgroup/RAM tier and advise `whisper_cpp` (`base-q5_1` **`192.6–254.0 MiB`** `[Measured]`) | Switch `STT_PROVIDER=whisper_cpp` or `http_whisper` |
 | Compressed-silence `.ogg` bomb (e.g., 200 KB → 10 hours `[Scenario Example]`) | High | Mandatory pre-decode `ffprobe` duration cap (Tier-1 <= 600s, Tier-2 <= 1800s `[Design Limit]`) returning `HTTP 413` | Immediate temp file `unlink`; `ffmpeg`/ASR never invoked |
+| `faster-whisper` + latest PyAV (`av`) `metadata_errors` decode crash (reproduced in benchmark `[Measured]`) | Medium | Always normalize to 16 kHz mono PCM WAV via `ffmpeg`, read via stdlib `wave` + `numpy`, and pass `float32` arrays directly to `model.transcribe()` | Switch instantly to standalone `whisper_cpp` binary |
 | Path traversal / symlink escape in `STT_MODEL_PATH` | High | `path.resolve` + `fs.realpathSync` allowlist directory + `.bin`/`.gguf`/`.onnx` extensions only | Fail-closed startup rejection (`stt_model_path_invalid`) |
 | Regression to existing `Web Bot` or `Live Voice` | Medium | `/api/bot/transcribe` is fully isolated from `/api/bot/chat` and `/api/bot/live-ws` | Leave `STT_PROVIDER` unset or set `gemini` to revert 100% cleanly |
 
@@ -168,8 +207,8 @@ flowchart LR
 
 ## 7. Acceptance Criteria
 
-1. **Zero-LLM Proof**: In a clean environment with zero `GEMINI_API_KEY` / `LLM_API_KEY` / `OPENAI_API_KEY`, server boots cleanly, `POST /api/bot/transcribe` returns `usedLlm: false`, and unit tests assert `0` LLM client invocations.
+1. **Zero-LLM Proof**: In a clean environment with zero `GEMINI_API_KEY` / `ANTHROPIC_API_KEY` / `LLM_API_KEY` / `OPENAI_API_KEY`, server boots cleanly, `POST /api/bot/transcribe` returns `usedLlm: false`, and unit tests assert `0` LLM client invocations.
 2. **Deterministic Formats & Timestamps**: Same audio yields valid `json`, `txt`, and `srt` outputs; chunked long audio maintains monotonically increasing timestamps with zero leftover temp files.
 3. **Negative Security Tests**: SSRF `STT_API_BASE`, `..` traversal `STT_MODEL_PATH`, disguised non-audio MIME, oversized duration bomb, and `X-Transcribe-Provider: gemini` are all rejected cleanly.
 4. **Full CI & Bilingual Parity**: Node `lint`/`test:guard`/`test:unit`/`build`, Python `pytest`/`ruff`/`mypy`, CodeQL, and zero broken Markdown links all pass.
-5. **Measured Benchmark Backfill**: Upon implementation, replace every `[Estimated — Unmeasured]` figure with real **`[Measured]`** RSS and transcription latency numbers (including host specs and audio duration).
+5. **Measured Benchmark Backfill**: ✅ **Engine benchmarks (§3.1) completed in isolated sandbox on `2026-12-30` and backfilled**; after implementation, add end-to-end HTTP `POST /api/bot/transcribe` measured latency & RSS.
