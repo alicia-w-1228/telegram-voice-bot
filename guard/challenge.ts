@@ -4,10 +4,38 @@
  */
 
 import crypto from 'crypto';
-import { MAX_ACTIVE_CHALLENGES, QUARANTINE_BASE_SEC, CHALLENGE_TTL_MS, HUMAN_TOKEN_TTL_MS, BROWSER_TOKEN_TTL_MS, DEFAULT_POW_DIFFICULTY } from './config.js';
+import {
+  MAX_ACTIVE_CHALLENGES,
+  QUARANTINE_BASE_SEC,
+  CHALLENGE_TTL_MS,
+  BROWSER_TOKEN_TTL_MS,
+  CHALLENGE_RATE_WINDOW_MS,
+  CHALLENGE_MAX_REQUESTS_PER_WINDOW,
+  DEFAULT_POW_DIFFICULTY,
+} from './config.js';
 import type { BotGuardTokenScope, IssuedChallenge } from './types.js';
 import { activeChallenges, counters, constantTimeHashEquals, maskClientIp, isAutomatedUserAgent, recordEvent, getOrCreateIpState } from './state.js';
 import { signChallengePayload, encryptBotGuardToken } from './tokens.js';
+
+export function checkChallengeRateLimit(
+  ip: string,
+  now = Date.now()
+): { allowed: boolean; retryAfterSec?: number } {
+  const state = getOrCreateIpState(ip, now);
+  state.challengeTimestamps = state.challengeTimestamps.filter(
+    (ts) => now - ts <= CHALLENGE_RATE_WINDOW_MS
+  );
+  if (state.challengeTimestamps.length >= CHALLENGE_MAX_REQUESTS_PER_WINDOW) {
+    const oldest = state.challengeTimestamps[0] ?? now;
+    const retryAfterSec = Math.max(
+      1,
+      Math.ceil((oldest + CHALLENGE_RATE_WINDOW_MS - now) / 1000)
+    );
+    return { allowed: false, retryAfterSec };
+  }
+  state.challengeTimestamps.push(now);
+  return { allowed: true };
+}
 
 export function hasLeadingZeroBits(digest: Buffer, bits: number): boolean {
   const fullBytes = Math.floor(bits / 8);
@@ -105,6 +133,8 @@ export function verifyHumanChallenge(
 ): {
   ok: boolean;
   forbidden?: boolean;
+  rateLimited?: boolean;
+  retryAfterSec?: number;
   scope?: BotGuardTokenScope;
   humanToken?: string;
   encrypted?: boolean;
@@ -123,12 +153,55 @@ export function verifyHumanChallenge(
     return {
       ok: false,
       forbidden: true,
+      retryAfterSec,
       error: `此來源因異常機器人行為暫時遭到封鎖，請於 ${retryAfterSec} 秒後再試。`,
       remainingAttempts: 0,
     };
   }
 
+  const rateCheck = checkChallengeRateLimit(ip, now);
+  if (!rateCheck.allowed) {
+    counters.blockedTotal += 1;
+    recordEvent({
+      timestamp: new Date(now).toISOString(),
+      action: 'block',
+      maskedIp: maskClientIp(ip),
+      path: '/api/bot/challenge/verify',
+      riskScore: 85,
+      reasons: ['challenge_rate_limit_exceeded'],
+    });
+    return {
+      ok: false,
+      forbidden: true,
+      rateLimited: true,
+      retryAfterSec: rateCheck.retryAfterSec ?? 60,
+      error: `驗證請求過於頻繁，請於 ${rateCheck.retryAfterSec ?? 60} 秒後再試。`,
+      remainingAttempts: 0,
+    };
+  }
+
   const challengeId = typeof challengeIdRaw === 'string' ? challengeIdRaw.trim() : '';
+
+  // Reject automated User-Agents across ALL challenge modes (including arithmetic fallback)
+  if (isAutomatedUserAgent(options.userAgent)) {
+    if (challengeId) activeChallenges.delete(challengeId);
+    counters.blockedTotal += 1;
+    recordEvent({
+      timestamp: new Date(now).toISOString(),
+      action: 'block',
+      maskedIp: maskClientIp(ip),
+      path: '/api/bot/challenge/verify',
+      riskScore: 85,
+      reasons: ['challenge_rejected_automated_ua'],
+    });
+    return {
+      ok: false,
+      forbidden: true,
+      error: '偵測到自動化用戶端特徵，無法透過挑戰取得權杖，請使用瀏覽器或合法伺服器憑證。',
+      remainingAttempts: 0,
+    };
+  }
+
   if (!/^[0-9a-f]{16,40}$/.test(challengeId)) {
     return { ok: false, forbidden: true, error: '驗證題目編號無效，請重新取得驗證題目。' };
   }
@@ -145,171 +218,127 @@ export function verifyHumanChallenge(
     return { ok: false, forbidden: true, error: '驗證來源不一致，請重新整理後再試。' };
   }
 
-  // Mode 1: Browser Proof-of-Work attestation (issues `browser` scope token signed by BOT_GUARD_SECRET)
-  const mode = typeof options.mode === 'string' ? options.mode.trim().toLowerCase() : 'human';
-  if (mode === 'pow') {
-    if (isAutomatedUserAgent(options.userAgent)) {
-      activeChallenges.delete(challengeId);
-      counters.blockedTotal += 1;
-      recordEvent({
-        timestamp: new Date(now).toISOString(),
-        action: 'block',
-        maskedIp: maskClientIp(ip),
-        path: '/api/bot/challenge/verify',
-        riskScore: 85,
-        reasons: ['pow_rejected_automated_ua'],
-      });
-      return {
-        ok: false,
-        forbidden: true,
-        error: '偵測到自動化用戶端特徵，無法通過瀏覽器自動驗證，請使用合法憑證或完成人機驗證。',
-        remainingAttempts: 0,
-      };
-    }
-
-    const providedSig =
-      typeof options.challengeSignature === 'string' ? options.challengeSignature.trim() : '';
-    if (!providedSig || !constantTimeHashEquals(providedSig, stored.challengeSignature)) {
-      activeChallenges.delete(challengeId);
-      counters.blockedTotal += 1;
-      recordEvent({
-        timestamp: new Date(now).toISOString(),
-        action: 'block',
-        maskedIp: maskClientIp(ip),
-        path: '/api/bot/challenge/verify',
-        riskScore: 90,
-        reasons: ['invalid_challenge_signature'],
-      });
-      return {
-        ok: false,
-        forbidden: true,
-        error: '挑戰簽章驗證失敗，請求已拒絕。',
-        remainingAttempts: 0,
-      };
-    }
-
-    const solution = String(options.powSolution ?? '').trim();
-    if (!solution || solution.length > 64) {
-      return {
-        ok: false,
-        forbidden: true,
-        error: '缺少有效的 Proof-of-Work 驗證解。',
-      };
-    }
-
-    const digest = crypto
-      .createHash('sha256')
-      .update(`${stored.challengeId}:${stored.powNonce}:${solution}`, 'utf-8')
-      .digest();
-    if (!hasLeadingZeroBits(digest, stored.powDifficulty)) {
-      stored.attempts += 1;
-      if (stored.attempts >= 3) {
-        activeChallenges.delete(challengeId);
-        counters.blockedTotal += 1;
-      }
-      return {
-        ok: false,
-        forbidden: true,
-        error: '瀏覽器挑戰驗證失敗（雜湊難度不符）。',
-        remainingAttempts: Math.max(0, 3 - stored.attempts),
-      };
-    }
-
+  // Require valid HMAC-SHA256 challenge signature across ALL modes
+  const providedSig =
+    typeof options.challengeSignature === 'string' ? options.challengeSignature.trim() : '';
+  if (!providedSig || !constantTimeHashEquals(providedSig, stored.challengeSignature)) {
     activeChallenges.delete(challengeId);
-    const nonce = crypto.randomBytes(12).toString('hex');
-    const expiresAt = now + BROWSER_TOKEN_TTL_MS;
-    const uaStr = String(options.userAgent ?? '');
-    const token = encryptBotGuardToken('browser', ip, uaStr, now, expiresAt, nonce);
-
-    counters.verifiedBrowsersTotal += 1;
-    recordEvent({
-      timestamp: new Date(now).toISOString(),
-      action: 'verified',
-      maskedIp: maskClientIp(ip),
-      path: '/api/bot/challenge',
-      riskScore: 0,
-      reasons: ['browser_pow_verified'],
-    });
-
-    return {
-      ok: true,
-      scope: 'browser',
-      humanToken: token,
-      encrypted: true,
-      algorithm: 'aes-256-gcm',
-      expiresAt: new Date(expiresAt).toISOString(),
-      expiresInSec: Math.round(BROWSER_TOKEN_TTL_MS / 1000),
-    };
-  }
-
-  // Mode 2: Interactive Human Arithmetic Challenge (issues encrypted `human` scope token)
-  const answerStr = String(answerRaw ?? '').trim();
-  if (!/^-?\d{1,4}$/.test(answerStr)) {
-    return { ok: false, forbidden: true, error: '請輸入整數驗證答案。' };
-  }
-  const submitted = Number.parseInt(answerStr, 10);
-
-  if (submitted === stored.expectedAnswer) {
-    activeChallenges.delete(challengeId);
-    state.strikes = 0;
-    state.quarantineUntil = 0;
-    state.timestamps = [];
-    state.payloadHashes = [];
-
-    const nonce = crypto.randomBytes(12).toString('hex');
-    const expiresAt = now + HUMAN_TOKEN_TTL_MS;
-    const uaStr = String(options.userAgent ?? '');
-    const humanToken = encryptBotGuardToken('human', ip, uaStr, now, expiresAt, nonce);
-
-    counters.verifiedHumansTotal += 1;
-    recordEvent({
-      timestamp: new Date(now).toISOString(),
-      action: 'verified',
-      maskedIp: maskClientIp(ip),
-      path: '/api/bot/challenge',
-      riskScore: 0,
-      reasons: ['human_challenge_passed'],
-    });
-
-    return {
-      ok: true,
-      scope: 'human',
-      humanToken,
-      encrypted: true,
-      algorithm: 'aes-256-gcm',
-      expiresAt: new Date(expiresAt).toISOString(),
-      expiresInSec: Math.round(HUMAN_TOKEN_TTL_MS / 1000),
-    };
-  }
-
-  stored.attempts += 1;
-  if (stored.attempts >= 3) {
-    activeChallenges.delete(challengeId);
-    state.strikes += 1;
-    const quarantineSec = Math.min(QUARANTINE_BASE_SEC * state.strikes, 3600);
-    state.quarantineUntil = now + quarantineSec * 1000;
     counters.blockedTotal += 1;
     recordEvent({
       timestamp: new Date(now).toISOString(),
       action: 'block',
       maskedIp: maskClientIp(ip),
       path: '/api/bot/challenge/verify',
-      riskScore: 100,
-      reasons: ['challenge_failed_max_attempts'],
+      riskScore: 90,
+      reasons: ['invalid_challenge_signature'],
     });
     return {
       ok: false,
       forbidden: true,
-      error: `驗證連續錯誤次數過多，系統已暫時封鎖來源 ${quarantineSec} 秒。`,
+      error: '挑戰簽章驗證失敗，請求已拒絕。',
       remainingAttempts: 0,
     };
   }
 
-  const remaining = 3 - stored.attempts;
+  // Require valid SHA-256 Proof-of-Work across ALL modes so text-only arithmetic scrapers cannot pass
+  const solution = String(options.powSolution ?? '').trim();
+  if (!solution || solution.length > 64) {
+    return {
+      ok: false,
+      forbidden: true,
+      error: '缺少有效的 Proof-of-Work 驗證解。',
+    };
+  }
+
+  const digest = crypto
+    .createHash('sha256')
+    .update(`${stored.challengeId}:${stored.powNonce}:${solution}`, 'utf-8')
+    .digest();
+  if (!hasLeadingZeroBits(digest, stored.powDifficulty)) {
+    stored.attempts += 1;
+    if (stored.attempts >= 3) {
+      activeChallenges.delete(challengeId);
+      counters.blockedTotal += 1;
+    }
+    return {
+      ok: false,
+      forbidden: true,
+      error: '瀏覽器挑戰驗證失敗（雜湊難度不符）。',
+      remainingAttempts: Math.max(0, 3 - stored.attempts),
+    };
+  }
+
+  const mode = typeof options.mode === 'string' ? options.mode.trim().toLowerCase() : 'human';
+
+  // Interactive arithmetic fallback verifies the answer IN ADDITION to PoW + signature,
+  // but NEVER grants a privileged bypass scope and NEVER resets strikes/burst state (Issue #146).
+  if (mode !== 'pow') {
+    const answerStr = String(answerRaw ?? '').trim();
+    if (!/^-?\d{1,4}$/.test(answerStr)) {
+      return { ok: false, forbidden: true, error: '請輸入整數驗證答案。' };
+    }
+    const submitted = Number.parseInt(answerStr, 10);
+    if (submitted !== stored.expectedAnswer) {
+      stored.attempts += 1;
+      if (stored.attempts >= 3) {
+        activeChallenges.delete(challengeId);
+        state.strikes += 1;
+        const quarantineSec = Math.min(QUARANTINE_BASE_SEC * state.strikes, 3600);
+        state.quarantineUntil = now + quarantineSec * 1000;
+        counters.blockedTotal += 1;
+        recordEvent({
+          timestamp: new Date(now).toISOString(),
+          action: 'block',
+          maskedIp: maskClientIp(ip),
+          path: '/api/bot/challenge/verify',
+          riskScore: 100,
+          reasons: ['challenge_failed_max_attempts'],
+        });
+        return {
+          ok: false,
+          forbidden: true,
+          retryAfterSec: quarantineSec,
+          error: `驗證連續錯誤次數過多，系統已暫時封鎖來源 ${quarantineSec} 秒。`,
+          remainingAttempts: 0,
+        };
+      }
+      const remaining = 3 - stored.attempts;
+      return {
+        ok: false,
+        forbidden: true,
+        error: `答案不正確，尚餘 ${remaining} 次嘗試機會。`,
+        remainingAttempts: remaining,
+      };
+    }
+  }
+
+  activeChallenges.delete(challengeId);
+  const nonce = crypto.randomBytes(12).toString('hex');
+  const expiresAt = now + BROWSER_TOKEN_TTL_MS;
+  const uaStr = String(options.userAgent ?? '');
+  // Always issue non-privileged short-lived `browser` scope token subject to full scoring & rate limits
+  const token = encryptBotGuardToken('browser', ip, uaStr, now, expiresAt, nonce);
+
+  counters.verifiedBrowsersTotal += 1;
+  if (mode !== 'pow') {
+    counters.verifiedHumansTotal += 1;
+  }
+  recordEvent({
+    timestamp: new Date(now).toISOString(),
+    action: 'verified',
+    maskedIp: maskClientIp(ip),
+    path: '/api/bot/challenge',
+    riskScore: 0,
+    reasons: [mode === 'pow' ? 'browser_pow_verified' : 'interactive_pow_verified'],
+  });
+
   return {
-    ok: false,
-    forbidden: true,
-    error: `答案不正確，尚餘 ${remaining} 次嘗試機會。`,
-    remainingAttempts: remaining,
+    ok: true,
+    scope: 'browser',
+    humanToken: token,
+    encrypted: true,
+    algorithm: 'aes-256-gcm',
+    expiresAt: new Date(expiresAt).toISOString(),
+    expiresInSec: Math.round(BROWSER_TOKEN_TTL_MS / 1000),
   };
 }

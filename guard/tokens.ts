@@ -138,7 +138,6 @@ export function verifyBotGuardToken(
         return { valid: false, reason: 'ip_mismatch' };
       }
       if (
-        scope === 'browser' &&
         typeof userAgent === 'string' &&
         typeof parsed.ua === 'string' &&
         !constantTimeHashEquals(parsed.ua, hashBinding(userAgent.trim()))

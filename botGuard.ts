@@ -19,7 +19,7 @@ export type { BotGuardTokenScope, ChallengeMode, IssuedChallenge, WebBotVerdict,
 export { isBotGuardEnabled, getConfiguredBotGuardSecret } from './guard/config.js';
 export { maskClientIp, isAutomatedUserAgent } from './guard/state.js';
 export { encryptBotGuardToken, verifyBotGuardToken, verifyHumanToken } from './guard/tokens.js';
-export { issueHumanChallenge, verifyHumanChallenge } from './guard/challenge.js';
+export { checkChallengeRateLimit, issueHumanChallenge, verifyHumanChallenge } from './guard/challenge.js';
 export { evaluateWebBotRequest } from './guard/evaluate.js';
 export type { BotGuardMiddlewareOptions } from './guard/middleware.js';
 export { createBotGuardMiddleware, getBotGuardStats } from './guard/middleware.js';

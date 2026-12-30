@@ -38,11 +38,13 @@ import {
   VoiceAudioDiagnosticLogger,
   type VoiceDiagnosticSession,
 } from '../services/voiceDiagnostics';
+import { apiFetch } from '../services/apiAuth';
 import {
   botGuardFetch,
   buildBotGuardRequestHeaders,
   markBotGuardUserInteraction,
   setBotGuardToken,
+  solvePowChallenge,
 } from '../services/botGuardClient';
 import { copyToClipboard } from '../utils/clipboard';
 import { VoiceDiagnosticsModal } from './VoiceDiagnosticsModal';
@@ -111,6 +113,9 @@ interface BotGuardSummary {
 interface HumanChallengePrompt {
   challengeId: string;
   question: string;
+  powNonce?: string;
+  powDifficulty?: number;
+  challengeSignature?: string;
   reason: string;
   pendingRetryText?: string;
   pendingRetryVoice?: { blob: Blob; label: string; transcript: string };
@@ -563,13 +568,22 @@ export function BotLiveConsole() {
         const err = (await res.json().catch(() => ({}))) as {
           error?: string;
           challengeRequired?: boolean;
-          challenge?: { challengeId: string; question: string };
+          challenge?: {
+            challengeId: string;
+            question: string;
+            powNonce?: string;
+            powDifficulty?: number;
+            challengeSignature?: string;
+          };
           reason?: string;
         };
         if (err.challengeRequired && err.challenge) {
           setHumanChallenge({
             challengeId: err.challenge.challengeId,
             question: err.challenge.question,
+            powNonce: err.challenge.powNonce,
+            powDifficulty: err.challenge.powDifficulty,
+            challengeSignature: err.challenge.challengeSignature,
             reason: err.reason || err.error || '請完成人機驗證以載入系統狀態。',
           });
           setChallengeAnswer('');
@@ -956,7 +970,13 @@ export function BotLiveConsole() {
         blocked?: boolean;
         botBlocked?: boolean;
         challengeRequired?: boolean;
-        challenge?: { challengeId: string; question: string };
+        challenge?: {
+          challengeId: string;
+          question: string;
+          powNonce?: string;
+          powDifficulty?: number;
+          challengeSignature?: string;
+        };
         reason?: string;
         reply?: string;
         reqId?: string;
@@ -978,6 +998,9 @@ export function BotLiveConsole() {
           setHumanChallenge({
             challengeId: data.challenge.challengeId,
             question: data.challenge.question,
+            powNonce: data.challenge.powNonce,
+            powDifficulty: data.challenge.powDifficulty,
+            challengeSignature: data.challenge.challengeSignature,
             reason: data.reason || data.error || '請完成人機驗證以繼續操作。',
             pendingRetryText: text,
           });
@@ -1108,7 +1131,13 @@ export function BotLiveConsole() {
         blocked?: boolean;
         botBlocked?: boolean;
         challengeRequired?: boolean;
-        challenge?: { challengeId: string; question: string };
+        challenge?: {
+          challengeId: string;
+          question: string;
+          powNonce?: string;
+          powDifficulty?: number;
+          challengeSignature?: string;
+        };
         reason?: string;
         transcript?: string;
         reply?: string;
@@ -1149,6 +1178,9 @@ export function BotLiveConsole() {
           setHumanChallenge({
             challengeId: data.challenge.challengeId,
             question: data.challenge.question,
+            powNonce: data.challenge.powNonce,
+            powDifficulty: data.challenge.powDifficulty,
+            challengeSignature: data.challenge.challengeSignature,
             reason: data.reason || data.error || '請完成人機驗證以繼續送出語音。',
             pendingRetryVoice: { blob, label: fallbackLabel, transcript: clientTranscript },
           });
@@ -1685,11 +1717,22 @@ export function BotLiveConsole() {
     setVerifyingChallenge(true);
     setChallengeError(null);
     try {
-      const res = await fetch('/api/bot/challenge', {
+      let powSolution: string | null = null;
+      if (humanChallenge.powNonce) {
+        powSolution = await solvePowChallenge(
+          humanChallenge.challengeId,
+          humanChallenge.powNonce,
+          humanChallenge.powDifficulty ?? 12
+        );
+      }
+      const res = await apiFetch('/api/bot/challenge', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...buildBotGuardHeaders() },
         body: JSON.stringify({
+          mode: 'human',
           challengeId: humanChallenge.challengeId,
+          challengeSignature: humanChallenge.challengeSignature,
+          powSolution: powSolution ?? undefined,
           answer: challengeAnswer.trim(),
         }),
       });
@@ -1705,7 +1748,7 @@ export function BotLiveConsole() {
         setChallengeError(data.error || '驗證失敗，請再試一次。');
         return;
       }
-      setBotGuardToken(verifiedToken, data.expiresInSec ?? 900);
+      setBotGuardToken(verifiedToken, data.expiresInSec ?? 300);
       const retryText = humanChallenge.pendingRetryText;
       const retryVoice = humanChallenge.pendingRetryVoice;
       setHumanChallenge(null);

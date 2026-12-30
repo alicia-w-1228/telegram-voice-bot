@@ -4,10 +4,12 @@
  */
 
 import crypto from 'crypto';
-import { MAX_TRACKED_IPS, MAX_RECENT_EVENTS, AUTOMATED_UA_RE } from './config.js';
-import type { BotGuardEvent, IpBehaviorState, StoredChallenge } from './types.js';
+import { MAX_TRACKED_IPS, MAX_TRACKED_TOKENS, MAX_RECENT_EVENTS, AUTOMATED_UA_RE } from './config.js';
+import type { BotGuardEvent, IpBehaviorState, StoredChallenge, TokenUsageState } from './types.js';
 
 export const ipStates = new Map<string, IpBehaviorState>();
+
+export const tokenUsageStates = new Map<string, TokenUsageState>();
 
 export const activeChallenges = new Map<string, StoredChallenge>();
 
@@ -75,6 +77,7 @@ export function getOrCreateIpState(ip: string, now: number): IpBehaviorState {
 
   const state: IpBehaviorState = {
     timestamps: [],
+    challengeTimestamps: [],
     payloadHashes: [],
     strikes: 0,
     quarantineUntil: 0,
@@ -82,6 +85,35 @@ export function getOrCreateIpState(ip: string, now: number): IpBehaviorState {
   };
   ipStates.set(ip, state);
   return state;
+}
+
+export function hashTokenKey(token: string): string {
+  return crypto.createHash('sha256').update(token, 'utf-8').digest('hex').slice(0, 24);
+}
+
+export function getOrCreateTokenUsage(tokenKey: string, now: number): TokenUsageState {
+  const existing = tokenUsageStates.get(tokenKey);
+  if (existing) {
+    tokenUsageStates.delete(tokenKey);
+    existing.lastSeen = now;
+    tokenUsageStates.set(tokenKey, existing);
+    return existing;
+  }
+
+  if (tokenUsageStates.size >= MAX_TRACKED_TOKENS) {
+    const oldestKey = tokenUsageStates.keys().next().value;
+    if (oldestKey !== undefined) {
+      tokenUsageStates.delete(oldestKey);
+    }
+  }
+
+  const usage: TokenUsageState = {
+    timestamps: [],
+    mutatingTimestamps: [],
+    lastSeen: now,
+  };
+  tokenUsageStates.set(tokenKey, usage);
+  return usage;
 }
 
 export function hashPayloadFingerprint(raw: string | undefined): string | null {

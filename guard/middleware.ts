@@ -92,14 +92,19 @@ export function createBotGuardMiddleware(
     res.setHeader('Cache-Control', 'no-store');
     if (verdict.action === 'block') {
       options.onBlock?.(req, ip, verdict);
-      res.status(403).json({
+      const retryAfterSec = verdict.retryAfterSec ?? QUARANTINE_BASE_SEC;
+      if (verdict.rateLimited) {
+        res.setHeader('Retry-After', String(retryAfterSec));
+      }
+      res.status(verdict.rateLimited ? 429 : 403).json({
         ok: false,
-        botBlocked: true,
+        botBlocked: !verdict.rateLimited,
+        rateLimited: Boolean(verdict.rateLimited),
         botGuardRejected: true,
         error: verdict.message || '偵測到惡意機器人行為，請求已被封鎖（403 Forbidden）。',
         reason: verdict.message || '偵測到惡意機器人行為，請求已被封鎖（403 Forbidden）。',
         reasons: verdict.reasons,
-        retryAfterSec: verdict.retryAfterSec ?? QUARANTINE_BASE_SEC,
+        retryAfterSec,
       });
       return;
     }
