@@ -14,8 +14,8 @@ telegram-voice-bot/
 ├── Dockerfile              # Multi-stage non-root container image for the Web Console
 ├── docker-compose.yml      # One-command launch for Web + Redis (with --profile telegram)
 ├── package.json            # Node.js / Vite / Express (cross-platform clean command)
-├── server.ts               # Express + Gemini STT/AI/TTS + ffmpeg + express-rate-limit
-├── server/                 # Security gate (securityGate.ts), input type guard (voiceInputGuard.ts), RFC 6455 Gemini Live proxy (live/)
+├── server.ts               # Express + pluggable LLM (OpenAI-compatible / local Ollama / Gemini) + ffmpeg + express-rate-limit
+├── server/                 # Pluggable LLM provider (llmProvider.ts), security gate (securityGate.ts), input type guard (voiceInputGuard.ts), RFC 6455 Gemini Live proxy (live/)
 ├── bot_bridge.py           # Cross-platform Python core bridge (UTF-8 / Windows+Linux)
 ├── .env.example            # Environment variable template (zero real keys)
 ├── Start-Windows.bat       # Windows double-click launcher (automatically invokes start-win11.ps1)
@@ -25,6 +25,8 @@ telegram-voice-bot/
 ├── src/                    # Web Voice Bot frontend (7 tabs including Live Voice and default privacy masking)
 └── telegram-voice-bot/     # Python core and 420+ automated tests (plus 150+ Node tests at root; see CI for latest counts)
 ```
+
+> **No Google Lock-In**: To use **OpenAI / Groq / OpenRouter / DeepSeek** or **zero-key local Ollama** (`LLM_API_BASE=http://127.0.0.1:11434/v1`), simply set `LLM_API_BASE` (and `LLM_API_KEY` for remote endpoints) in `.env` first — the startup scripts automatically skip the Gemini key prompt. **Only the Live Voice tab and Web Gemini STT require `GEMINI_API_KEY`.**
 
 ---
 
@@ -39,8 +41,8 @@ telegram-voice-bot/
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File .\start-win11.ps1
    ```
-3. On first run, the script guides you via **masked input** to configure `GEMINI_API_KEY` (an auth key created in Google AI Studio or Google Cloud Console) and the required numeric-only `ALLOWED_USER_IDS` in `.env` (cannot be left blank or set to `123456`; for Web-only usage you can enter any custom positive integer; to look up your Telegram User ID, DM `@userinfobot` or inspect `message.from.id` from the Bot API `getUpdates` response — treat it as sensitive personal data and never commit it, post it in Issues, or include it in screenshots). It also automatically locks down `.env` with owner-only Windows NTFS permissions and runs backend security gate validation.
-4. Open **http://localhost:3000** in your browser (beginners can follow [docs/USER_GUIDE_VISUAL.md](docs/USER_GUIDE_VISUAL.md)).
+3. On first run, if `.env` does not already set `LLM_API_BASE` / `LLM_API_KEY` (OpenAI-compatible or zero-key local Ollama), the script guides you via **masked input** to configure `GEMINI_API_KEY` (an auth key created in Google AI Studio or Google Cloud Console; required only for Live Voice & Web Gemini STT) and the required numeric-only `ALLOWED_USER_IDS` (cannot be left blank or set to `123456`; for Web-only usage you can enter any custom positive integer; to look up your Telegram User ID, DM `@userinfobot` or inspect `message.from.id` from the Bot API `getUpdates` response — treat it as sensitive personal data and never commit it, post it in Issues, or include it in screenshots). It also locks down `.env` with owner-only Windows NTFS permissions and runs backend security gate validation.
+4. Open **http://localhost:3000** in your browser (beginners can follow [docs/USER_GUIDE_VISUAL.en.md](docs/USER_GUIDE_VISUAL.en.md)).
 
 ---
 
@@ -54,7 +56,7 @@ telegram-voice-bot/
    ```bash
    chmod +x ./start-linux.sh && ./start-linux.sh
    ```
-3. On first run, the script automatically creates `.env` (and enforces `chmod 600`), prompts with masked input for `GEMINI_API_KEY` (an auth key created in Google AI Studio or Google Cloud Console) and the required numeric-only `ALLOWED_USER_IDS` (for Web-only usage you can enter any custom positive integer; for Telegram User ID, DM `@userinfobot` or check Bot API `getUpdates` — treat it as sensitive personal data and never commit it, post it in Issues, or include it in screenshots), and launches once backend security gate validation passes.
+3. On first run, the script automatically creates `.env` (and enforces `chmod 600`): if `LLM_API_BASE` / `LLM_API_KEY` (OpenAI-compatible or zero-key Ollama) is already configured it skips the Gemini prompt; otherwise it prompts with masked input for `GEMINI_API_KEY` (required only for Live Voice & Web Gemini STT) and the required numeric-only `ALLOWED_USER_IDS` (for Web-only usage you can enter any custom positive integer; for Telegram User ID, DM `@userinfobot` or check Bot API `getUpdates` — treat it as sensitive personal data and never commit it, post it in Issues, or include it in screenshots), and launches once backend security gate validation passes.
 4. Open **http://localhost:3000** in a local browser (if deploying to a remote Linux IP, you must configure a high-entropy `WEB_API_TOKEN` of at least 32 characters and serve over HTTPS so browser microphone permissions work).
 
 ## 🛠️ One-Click Dev Environment & Security Guard Setup (DeveloperSetting)

@@ -9,6 +9,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { inspectWebLlmConfig } from './llmProvider.ts';
 
 export type SecurityViolationPhase = 'startup' | 'runtime';
 
@@ -231,25 +232,36 @@ function checkTokenAndExposure(
 
 function checkGeminiAndAllowlist(env: NodeJS.ProcessEnv): SecurityViolation[] {
   const violations: SecurityViolation[] = [];
-  const rawKey = (env.GEMINI_API_KEY ?? '').trim();
+  const llm = inspectWebLlmConfig(env);
 
-  if (!rawKey) {
+  if (llm.state === 'missing') {
     violations.push({
       id: 'gemini_api_key_missing',
       phase: 'runtime',
-      title: '尚未設定 GEMINI_API_KEY',
-      reason: '未設定有效的伺服器端 GEMINI_API_KEY，系統禁止執行 AI 與即時語音呼叫。',
+      title: '尚未設定任何 LLM 連線（OpenAI 相容／地端 Ollama 或 Gemini）',
+      reason: '未設定任何有效的伺服器端 LLM Provider，系統禁止執行 AI 對話呼叫。',
       remediation:
-        '請至 Google AI Studio（建議，https://aistudio.google.com/apikey）或 Google Cloud Console 建立 Gemini API 的 auth key，寫入 .env（或雲端 Secrets）後重啟伺服器（依 Google 文件，2026 年 9 月起已拒絕 Standard key）。',
+        '一般 Web Bot 對話可任選：(1) 任何 OpenAI 相容 API（於 .env 設 LLM_PROVIDER=openai、LLM_API_BASE、LLM_API_KEY、LLM_MODEL）；(2) 地端免金鑰 Ollama（LLM_PROVIDER=openai + LLM_API_BASE=http://127.0.0.1:11434/v1）；或 (3) Google Gemini auth key（請至 Google AI Studio https://aistudio.google.com/apikey 或 Google Cloud Console 建立並填入 GEMINI_API_KEY，同時啟用「即時通話 Live」；依 Google 文件 2026 年 9 月起已拒絕 Standard key）。',
     });
-  } else if (WEAK_PLACEHOLDER_RE.test(rawKey) || /\s/.test(rawKey) || rawKey.length < 20) {
+  } else if (llm.state === 'invalid_url') {
+    violations.push({
+      id: 'llm_api_base_invalid',
+      phase: 'startup',
+      title: 'LLM_API_BASE 網址無效或不安全（SSRF 防護攔截）',
+      reason: llm.hint,
+      remediation:
+        '遠端 OpenAI 相容端點必須使用 https://（例如 https://api.openai.com/v1），僅本機 Ollama / vLLM 允許 http://127.0.0.1 或 http://localhost。',
+    });
+  } else if (llm.state === 'placeholder' || llm.state === 'invalid_format') {
     violations.push({
       id: 'gemini_api_key_invalid',
       phase: 'startup',
-      title: 'GEMINI_API_KEY 為無效或範例佔位字',
-      reason: '偵測到 GEMINI_API_KEY 包含空白、過短或為範例佔位字。',
+      title: llm.provider === 'openai' ? 'LLM_API_KEY 為無效或範例佔位字' : 'GEMINI_API_KEY 為無效或範例佔位字',
+      reason: llm.hint,
       remediation:
-        '請至 Google AI Studio（建議，https://aistudio.google.com/apikey）或 Google Cloud Console 建立真實有效的 Gemini API auth key 寫入 .env 後重啟伺服器（支援 AQ. 等新格式，2026 年 9 月起已拒絕 Standard key）。',
+        llm.provider === 'openai'
+          ? '請將 .env 中的 LLM_API_KEY（或 OPENAI_API_KEY）替換為真實金鑰，或將 LLM_API_BASE 指向本機 Ollama（http://127.0.0.1:11434/v1，免金鑰）後重啟伺服器。'
+          : '請至 Google AI Studio（建議，https://aistudio.google.com/apikey）或 Google Cloud Console 建立真實有效的 Gemini API auth key，或改設 LLM_PROVIDER=openai 使用其他家 LLM / 地端 Ollama（支援 AQ. 等新格式，2026 年 9 月起已拒絕 Standard key）。',
     });
   }
 

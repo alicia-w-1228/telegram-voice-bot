@@ -231,4 +231,57 @@ describe('Backend Security Gate enforcement', () => {
       assert.ok(winScript.includes('^[A-Za-z0-9._-]{20,}$'));
     });
   });
+
+  it('allows OpenAI-compatible or zero-key local Ollama without GEMINI_API_KEY and blocks SSRF LLM_API_BASE', () => {
+    withTempDir((dir) => {
+      // 1. Zero-key local Ollama passes Security Gate without GEMINI_API_KEY
+      const localOllama = evaluateSecurityGate({
+        host: '127.0.0.1',
+        rootDir: dir,
+        checkGitTrackedEnv: false,
+        env: {
+          LLM_PROVIDER: 'openai',
+          LLM_API_BASE: 'http://127.0.0.1:11434/v1',
+          LLM_MODEL: 'llama3.2',
+          ALLOWED_USER_IDS: '10001',
+        },
+      });
+      assert.equal(localOllama.startupPassed, true);
+      assert.equal(localOllama.passed, true);
+      assert.equal(localOllama.violations.length, 0);
+
+      // 2. Remote OpenAI-compatible HTTPS API passes Security Gate without GEMINI_API_KEY
+      const remoteOpenAi = evaluateSecurityGate({
+        host: '127.0.0.1',
+        rootDir: dir,
+        checkGitTrackedEnv: false,
+        env: {
+          LLM_PROVIDER: 'openai',
+          LLM_API_BASE: 'https://api.openai.com/v1',
+          LLM_API_KEY: SAMPLE_API_VALUE,
+          LLM_MODEL: 'gpt-4o-mini',
+          ALLOWED_USER_IDS: '10001',
+        },
+      });
+      assert.equal(remoteOpenAi.startupPassed, true);
+      assert.equal(remoteOpenAi.passed, true);
+      assert.equal(remoteOpenAi.violations.length, 0);
+
+      // 3. SSRF cloud metadata URL in LLM_API_BASE fails startup hard
+      const ssrfBlocked = evaluateSecurityGate({
+        host: '127.0.0.1',
+        rootDir: dir,
+        checkGitTrackedEnv: false,
+        env: {
+          LLM_PROVIDER: 'openai',
+          LLM_API_BASE: 'http://169.254.169.254/latest/meta-data',
+          LLM_API_KEY: SAMPLE_API_VALUE,
+          ALLOWED_USER_IDS: '10001',
+        },
+      });
+      assert.equal(ssrfBlocked.startupPassed, false);
+      assert.equal(ssrfBlocked.passed, false);
+      assert.ok(ssrfBlocked.violations.some((v) => v.id === 'llm_api_base_invalid'));
+    });
+  });
 });

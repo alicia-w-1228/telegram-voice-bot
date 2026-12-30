@@ -190,26 +190,62 @@ async function main() {
   const envExists = fs.existsSync(envPath); // nosemgrep
   const envMap = parseEnvFile(envPath);
   const apiKey = (process.env.GEMINI_API_KEY ?? envMap.GEMINI_API_KEY ?? '').trim();
+  const llmProviderRaw = (process.env.LLM_PROVIDER ?? envMap.LLM_PROVIDER ?? 'auto').trim().toLowerCase();
+  const llmApiBase = (process.env.LLM_API_BASE ?? envMap.LLM_API_BASE ?? process.env.OPENAI_API_BASE ?? envMap.OPENAI_API_BASE ?? '').trim();
+  const llmApiKey = (process.env.LLM_API_KEY ?? envMap.LLM_API_KEY ?? process.env.OPENAI_API_KEY ?? envMap.OPENAI_API_KEY ?? '').trim();
+  const usingOpenAi =
+    llmProviderRaw === 'openai' ||
+    llmProviderRaw === 'openai-compatible' ||
+    llmProviderRaw === 'ollama' ||
+    (llmProviderRaw === 'auto' && !apiKey && (Boolean(llmApiBase) || Boolean(llmApiKey)));
 
-  if (!apiKey) {
+  if (usingOpenAi) {
+    const effectiveBase = llmApiBase || (llmProviderRaw === 'ollama' ? 'http://127.0.0.1:11434/v1' : 'https://api.openai.com/v1');
+    const localBase = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/i.test(effectiveBase);
+    const httpsBase = /^https:\/\//i.test(effectiveBase);
+    if (!localBase && !httpsBase) {
+      fail(
+        'LLM_API_BASE 格式不安全',
+        `遠端端點必須使用 https://（目前值：${effectiveBase}）`,
+        '請改為 https:// 開頭的 OpenAI 相容端點，或本機 Ollama（http://127.0.0.1:11434/v1）'
+      );
+    } else if (localBase && !llmApiKey) {
+      pass('Web LLM 設定檢查（地端 Ollama / OpenAI 相容）', `使用本機端點 ${effectiveBase}（免雲端金鑰）`);
+    } else if (!llmApiKey || PLACEHOLDER_RE.test(llmApiKey) || /\s/.test(llmApiKey) || (!localBase && llmApiKey.length < 16)) {
+      fail(
+        'LLM_API_KEY 未設定或格式異常',
+        '使用遠端 OpenAI 相容 LLM 時須填入有效的 LLM_API_KEY（或 OPENAI_API_KEY）',
+        '請在 .env 填入真實 LLM_API_KEY，或將 LLM_API_BASE 指向本機 Ollama（http://127.0.0.1:11434/v1，免金鑰）'
+      );
+    } else {
+      pass('Web LLM 設定檢查（OpenAI 相容）', '已設定遠端端點與金鑰（已遮罩不顯示）');
+    }
+    if (!apiKey) {
+      warn(
+        '即時通話 Live（選用）未設定 GEMINI_API_KEY',
+        'Web Bot 文字／語音回覆可正常使用你目前的 OpenAI 相容 / Ollama LLM；僅「即時通話 Live」分頁需要 Google GEMINI_API_KEY',
+        '若要啟用即時雙向語音通話，可再至 Google AI Studio（https://aistudio.google.com/apikey）或 Google Cloud Console 建立 auth key 填入 GEMINI_API_KEY'
+      );
+    }
+  } else if (!apiKey) {
     fail(
-      'GEMINI_API_KEY 未設定',
+      '尚未設定任何 LLM 連線（OpenAI 相容／地端 Ollama 或 Gemini）',
       cloudRuntime
-        ? '雲端環境變數 / Secrets 尚未注入 GEMINI_API_KEY'
+        ? '雲端環境變數 / Secrets 尚未注入 LLM_API_KEY 或 GEMINI_API_KEY'
         : envExists
-          ? '.env 存在但 GEMINI_API_KEY 為空'
+          ? '.env 存在但尚未設定 LLM_API_BASE / LLM_API_KEY 或 GEMINI_API_KEY'
           : '找不到 .env 檔案',
       cloudRuntime
-        ? '請至 Google AI Studio（建議，https://aistudio.google.com/apikey）或 Google Cloud Console 建立 Gemini API 的 auth key 並寫入雲端 Secrets（2026 年 9 月起已拒絕 Standard key）'
+        ? '可在 Secrets 設定任一 OpenAI 相容 LLM（LLM_PROVIDER=openai + LLM_API_BASE + LLM_API_KEY），或設定 GEMINI_API_KEY（同時啟用即時通話 Live）'
         : IS_WIN
-          ? '執行 .\\start-win11.ps1 隱藏輸入 auth key（請至 Google AI Studio https://aistudio.google.com/apikey 或 Google Cloud Console 建立，2026 年 9 月起已拒絕 Standard key）'
-          : '執行 ./start-linux.sh 隱藏輸入 auth key（請至 Google AI Studio https://aistudio.google.com/apikey 或 Google Cloud Console 建立，2026 年 9 月起已拒絕 Standard key）'
+          ? '執行 .\\start-win11.ps1 設定 GEMINI_API_KEY，或在 .env 設 LLM_PROVIDER=openai + LLM_API_BASE（支援 OpenAI / Groq / OpenRouter / 免金鑰地端 Ollama）'
+          : '執行 ./start-linux.sh 設定 GEMINI_API_KEY，或在 .env 設 LLM_PROVIDER=openai + LLM_API_BASE（支援 OpenAI / Groq / OpenRouter / 免金鑰地端 Ollama）'
     );
   } else if (PLACEHOLDER_RE.test(apiKey)) {
     fail(
       'GEMINI_API_KEY 仍是範例佔位字',
       '尚未替換成真實的 Gemini API auth key',
-      '請至 Google AI Studio（建議，https://aistudio.google.com/apikey）或 Google Cloud Console 建立 Gemini API 的 auth key 並填入 .env 或雲端 Secrets（2026 年 9 月起已拒絕 Standard key）'
+      '請至 Google AI Studio（建議，https://aistudio.google.com/apikey）或 Google Cloud Console 建立 auth key，或改設 LLM_PROVIDER=openai 使用其他家 LLM / 地端 Ollama'
     );
   } else if (/\s/.test(apiKey) || apiKey.length < 20) {
     fail(
@@ -218,7 +254,7 @@ async function main() {
       '請重新複製完整 auth key 並確認沒有多餘空格或換行'
     );
   } else {
-    pass('GEMINI_API_KEY 格式檢查', '已設定且非範例佔位字（已遮罩不顯示）');
+    pass('GEMINI_API_KEY 格式檢查', '已設定且非範例佔位字（已遮罩不顯示，同時支援 Web Bot 與即時通話 Live）');
   }
 
   // 3a. POSIX .env permission enforcement (must be 0600 or stricter)

@@ -99,7 +99,8 @@ flowchart LR
 git clone https://github.com/alicia-w-1228/telegram-voice-bot.git
 cd telegram-voice-bot
 cp .env.example .env
-# 編輯 .env：填入 GEMINI_API_KEY、ALLOWED_USER_IDS 與 WEB_API_TOKEN（例如 openssl rand -hex 32）
+# 編輯 .env：填入 ALLOWED_USER_IDS、WEB_API_TOKEN（例如 openssl rand -hex 32），
+# 以及任選一套 LLM：OpenAI 相容（LLM_API_BASE + LLM_API_KEY）、免金鑰地端 Ollama（LLM_API_BASE=http://127.0.0.1:11434/v1）或 GEMINI_API_KEY
 docker compose up -d
 ```
 
@@ -126,22 +127,31 @@ docker compose --profile telegram up -d
   powershell -NoProfile -ExecutionPolicy Bypass -File .\start-win11.ps1
   ```
 
-首次執行會引導以**隱藏輸入**填入於 [Google AI Studio](https://aistudio.google.com/apikey)（建議）或 **Google Cloud Console** 建立的 Gemini API **auth key**（支援 `AQ.` 等新格式；依 [Google 文件](https://ai.google.dev/gemini-api/docs/api-key)，2026 年 9 月起已拒絕 Standard key）。隨時可執行 `npm run doctor` 檢查 Node、Python 虛擬環境、FFmpeg 與 `.env` 設定是否就緒。
+若 `.env` 已事先設定 `LLM_API_BASE`／`LLM_API_KEY`（如 OpenAI、Groq 或免金鑰地端 Ollama），啟動腳本會直接略過 Gemini 金鑰詢問；未設定時才會引導設定 `GEMINI_API_KEY`。隨時可執行 `npm run doctor` 檢查 Node、Python 虛擬環境、FFmpeg 與 `.env` 設定是否就緒。
 
-### 金鑰來源與 Token 快速對照（`GEMINI_API_KEY` vs `WEB_API_TOKEN`）
+### 各功能 × API 金鑰需求對照（不綁定 Google！）
 
-> **無任何內建／作者金鑰**：本專案**絕不含作者 API Key**，所有 Gemini 請求皆在後端執行（瀏覽器前端看不到金鑰），全程使用您自己的金鑰與免費／計費額度：
-> - **本機自架**：自動讀取受 `.gitignore` 保護的本機 `.env`（Linux 需 `chmod 600 .env`）。
-> - **Google AI Studio／Cloud Run 雲端預覽**：由平台直接從您自己的 **Secrets（環境變數）** 自動注入（**不需要建立 `.env` 檔案**）。
+> **不需要只用 Google／AI Studio 金鑰！** 只有「**即時通話 Live**（使用 Google 專有 Gemini Live API 協定）」與「Web 錄音 Gemini STT」才需要 `GEMINI_API_KEY`；其餘 Web Bot 對話、Edge-TTS／Piper 語音與 Telegram Bot 皆可使用 OpenAI、Groq、OpenRouter、DeepSeek 或**免金鑰地端 Ollama / vLLM**。  
+> **無任何內建／作者金鑰**：本專案絕不含作者 API Key，所有模型呼叫皆在後端執行（瀏覽器前端看不到金鑰），全程使用您自己的供應商設定（本機 `.env` `chmod 600` 或雲端平台 **Secrets**）。
+
+| 功能／模式 | 需要 Google `GEMINI_API_KEY` 嗎？ | 支援的 LLM／語音供應商 |
+|---|---|---|
+| **Web Bot 文字對話 + 免費 Edge-TTS／地端 Piper 語音回覆** | **不需要** | 任一 **OpenAI 相容 API**（OpenAI / Groq / OpenRouter / DeepSeek，設 `LLM_API_BASE` + `LLM_API_KEY` + `LLM_MODEL`）、**免金鑰地端 Ollama / vLLM**（`LLM_API_BASE=http://127.0.0.1:11434/v1`），或 Google Gemini |
+| **Telegram Bot（語音訊息＋文字對話）** | **不需要** | 獨立於 `telegram-voice-bot/.env` 設定：任一 OpenAI 相容 SSE 端點（`ZEN_API_BASE`，含地端 Ollama）＋ Whisper / Edge-TTS / Piper |
+| **即時通話 Live 分頁（全雙工 WebSocket）** | **需要（選用功能）** | 串接 Google 專有 **Gemini Live API（`gemini-live-1`）**；未設定 `GEMINI_API_KEY` 僅會停用此分頁，**不會**阻擋系統啟動或 OpenAI／Ollama 文字對話 |
+| **Web 麥克風錄音轉文字（`/api/bot/voice*`）** | **需要（選用功能）** | 目前採用 Gemini 音訊轉錄；若未設定 Google 金鑰，仍可使用 Web 文字對話＋Edge-TTS，或改用 Telegram Bot（採 Whisper STT） |
+
+#### 環境變數快速對照表
 
 | 環境變數 | 用途 | 取得與設定方式 |
 |---|---|---|
-| **`GEMINI_API_KEY`** | 後端呼叫 Gemini 模型（文字／語音／即時通話 Live） | 請至 [Google AI Studio](https://aistudio.google.com/apikey)（建議）或 **Google Cloud Console** 建立 Gemini API 的 **auth key** → 填入本機 `.env` 或雲端 **Secrets**（支援 `AQ.` 等新格式，不限 `AIza` 前綴；2026 年 9 月起已拒絕 Standard key）。 |
-| **`WEB_API_TOKEN`** | 保護非本機／反向代理（含 AI Studio 預覽）的 `/api/*` 與 `/metrics` 存取權限 | **您自行產生的 32+ 字元隨機管理密碼**（執行 `openssl rand -hex 32`）— **這不是 Telegram 或 Gemini 金鑰**。非本機未設定時後端回 **HTTP 403**；已設定但未帶或帶錯 Bearer 時回 **HTTP 401**（瀏覽器跳出「需要 API Token」視窗時填入此密碼，僅暫存於分頁 `sessionStorage`）。 |
-| **`ALLOWED_USER_IDS`** | Fail-Closed 使用者白名單（逗號分隔正整數） | 填入純數字 Telegram User ID（可於 Telegram 私訊 `@userinfobot` 或檢視 Bot API `getUpdates` 的 `message.from.id` 查詢），**只用網頁版可填自訂正整數**（禁止留空或使用 `123456`）。**敏感資料提醒**：Telegram User ID 屬敏感個人識別資料，請勿 commit、貼到 Issue 或出現在截圖中。 |
+| **`LLM_PROVIDER`** / **`LLM_API_BASE`** / **`LLM_API_KEY`** / **`LLM_MODEL`** | **可抽換 Web LLM**（OpenAI、Groq、OpenRouter、DeepSeek 或免金鑰地端 Ollama / vLLM） | 設定 `LLM_PROVIDER=openai`、`LLM_API_BASE=https://api.openai.com/v1`（地端 Ollama 設 `http://127.0.0.1:11434/v1` 免金鑰）、`LLM_MODEL` 與 `LLM_API_KEY`。內建 SSRF 防護（遠端限 `https://`，`http://` 僅限本機 loopback）。 |
+| **`GEMINI_API_KEY`** *（改用 OpenAI／Ollama 時為選填）* | **僅於使用即時通話 Live**（`gemini-live-1`）、Web Gemini STT/TTS，或選擇 Gemini 當 Web LLM 時需要 | 至 [Google AI Studio](https://aistudio.google.com/apikey) 或 **Google Cloud Console** 建立 Gemini API **auth key** → 填入 `.env` 或雲端 **Secrets**（支援 `AQ.` 新格式；2026 年 9 月起已拒絕 Standard key）。 |
+| **`WEB_API_TOKEN`** | 保護非本機／反向代理（含雲端預覽）的 `/api/*` 與 `/metrics` 存取權限 | **您自行產生的 32+ 字元隨機管理密碼**（`openssl rand -hex 32`）— **不是 Telegram 或 LLM 金鑰**。非本機未設定回 **HTTP 403**；已設定未帶／帶錯 Bearer 回 **HTTP 401**（僅暫存於分頁 `sessionStorage`）。 |
+| **`ALLOWED_USER_IDS`** | Fail-Closed 使用者白名單（逗號分隔正整數） | 填入純數字 Telegram User ID（私訊 `@userinfobot` 或檢視 Bot API `getUpdates` 的 `message.from.id` 查詢），**只用網頁版可填自訂正整數**（禁止留空或 `123456`）。**敏感資料提醒**：Telegram User ID 屬敏感個資，請勿 commit、貼到 Issue 或截圖。 |
 | **`CSP_FRAME_ANCESTORS`** *（選用）* | 允許受信任的 iframe 預覽網域嵌入 | 預設最嚴格 `'none'` 並附加 `X-Frame-Options: DENY`；僅於需要 iframe 預覽時設定（例如 `'self' https://aistudio.google.com`）。 |
 
-- **後端預設模型清單**（皆可透過環境變數覆寫）：主對話／STT `gemini-3.1-flash-lite`（`GEMINI_MODEL`）、自動備援 `gemini-4-hydrogen`（`GEMINI_FALLBACK_MODEL`）、Gemini TTS `gemini-3.8-flash-lite-tts`、以及即時雙向語音 `gemini-live-1`（`GEMINI_LIVE_MODEL`）。
+- **Gemini 預設模型**（僅在啟用 Gemini 時使用，皆可透過 `.env` 覆寫）：主對話／STT `gemini-3.1-flash-lite`（`GEMINI_MODEL`）、自動備援 `gemini-4-hydrogen`（`GEMINI_FALLBACK_MODEL`）、Gemini TTS `gemini-3.8-flash-lite-tts`、以及即時雙向語音 `gemini-live-1`（`GEMINI_LIVE_MODEL`）。
 
 
 ### 方式 4：只跑輕量 Telegram Bot（1C/1G VPS）
@@ -164,12 +174,12 @@ cp .env.example .env && chmod 600 .env
 ### 三模式語音與多輪對話
 - **Telegram 機器人**：支援語音訊息（`.ogg`/Opus 磁碟串流，Tier-1 上限 5 MB、Tier-2 上限 10 MB）與文字對話，具 SSE 串流編輯回覆、UTF-16 安全自動分段（4,096 code units）、**持久化多輪對話記憶**（`CONVERSATION_STORAGE=auto|redis|sqlite|memory`，支援 Redis TTL 與 WAL `0600` SQLite，故障自動降級 L1 記憶體）、`/reset` 與 `/verify`。
 - **Web 語音控制台與動態管理台（`Web Bot`）**：瀏覽器麥克風錄音與即時音量表、零拷貝二進位串流上傳（`/api/bot/voice-stream`）、多機器人切換、錄音串流診斷、**亞秒級零停機設定熱重載**（`POST /api/bot/config` 透過 Redis Pub/Sub 與 `500 ms` 原子 `0600` JSON 檔即時同步至運行中 Telegram Bot），以及**每 5 秒 Telegram Bot 心跳與 50 筆去敏錯誤日誌面板**（`GET /api/bot/runtime-status`）。
-- **即時雙向語音通話（`即時通話 Live`）**：透過全雙工 WebSocket 串接 **Gemini Live API**（預設 `gemini-live-1`，可用 `GEMINI_LIVE_MODEL` 自訂），採用瀏覽器 `AudioWorklet` 16 kHz PCM 串流收音與無縫 24 kHz PCM 播放，支援**隨時開口打斷（Barge-in）**、5 種預設聲線切換與即時雙語逐字稿（此模式不需 Python 或 FFmpeg 即可使用）。
+- **即時雙向語音通話（`即時通話 Live`，選用 — 需 `GEMINI_API_KEY`）**：透過全雙工 WebSocket 串接 **Gemini Live API**（預設 `gemini-live-1`，可用 `GEMINI_LIVE_MODEL` 自訂），採用瀏覽器 `AudioWorklet` 16 kHz PCM 串流收音與無縫 24 kHz PCM 播放，支援**隨時開口打斷（Barge-in）**、5 種預設聲線切換與即時雙語逐字稿（此模式不需 Python 或 FFmpeg 即可使用）。
 
 | 網頁分頁 | 用途 | 一般使用者需要嗎 |
 | --- | --- | --- |
-| **Web Bot** | 文字與語音聊天、多輪記憶、`/reset` 與 `/status`、多機器人切換、動態參數熱更新與 TTS 探測 | **需要** |
-| **即時通話 Live** | Gemini Live API（`gemini-live-1`）WebSocket 低延遲雙向語音通話、即時打斷與雙語字幕 | **推薦試用** |
+| **Web Bot** | 文字與語音聊天（支援 OpenAI 相容／地端 Ollama／Gemini）、多輪記憶、`/reset` 與 `/status`、多機器人切換、動態參數熱更新與 TTS 探測 | **需要** |
+| **即時通話 Live** | Gemini Live API（`gemini-live-1`）WebSocket 低延遲雙向語音通話、即時打斷與雙語字幕（需 `GEMINI_API_KEY`） | **選用（推薦試用）** |
 | **系統資源** | 即時排隊深度、回應延遲、Prometheus 指標、Telegram Bot 即時心跳與去敏錯誤日誌 | 選用（管理／開發） |
 | **Compliance** | ISO/IEC 27036 供應商風險盤點、CycloneDX 1.5 SBOM 匯出 | 選用（合規／稽核） |
 | **壓測報告** | 檢視壓力測試圖表與 PDF 報表匯出 | 選用（效能評估） |
@@ -186,8 +196,8 @@ cp .env.example .env && chmod 600 .env
 | **Tier-2L** | `> 4 GB` | 16 | 8 – 16 | 128 | 10 MB | 最多 4 | 啟用 |
 
 ### 可抽換 AI 供應商（雲端或地端皆可）
-- **LLM**：Web 端使用 Google Gemini（`@google/genai` 與 Gemini Live `gemini-live-1`）；Telegram 端支援任何 OpenAI 相容 SSE 端點（`ZEN_API_BASE` / `ZEN_MODEL`），包含地端 **Ollama / vLLM**（在 `ZEN_API_KEY` 填入任意非空佔位字如 `ollama` 即可，無雲端費用）。
-- **STT**：Web 端使用 Gemini 語音轉文字；Telegram 端支援 OpenAI Whisper API 或自架 Whisper（`WHISPER_URL`），支援從管理台即時熱更新模型與語言。
+- **LLM**：**Web 端與 Telegram 端皆可自由抽換** — 支援任一 OpenAI 相容端點（OpenAI / Groq / OpenRouter / DeepSeek）或**免金鑰地端 Ollama / vLLM**（Web 端設 `LLM_API_BASE`；Telegram 端設 `ZEN_API_BASE`），或選用 Google Gemini（`GEMINI_API_KEY`，可額外解鎖即時通話 Live `gemini-live-1`）。
+- **STT**：Telegram 端支援 OpenAI Whisper API 或自架 Whisper（`WHISPER_URL`，可從管理台即時熱更新模型與語言）；Web 端麥克風錄音轉錄採用 Gemini 音訊轉文字（選用，需 `GEMINI_API_KEY`）。
 - **TTS**：微軟 **Edge-TTS**（免費免金鑰）、**OpenAI TTS**（`TTS_API_BASE` 防 SSRF 檢查）、地端 **Piper**（`.onnx` 防路徑遍歷＋受限 `-threads 1` FFmpeg WAV→MP3 轉碼）與 **Gemini TTS**；支援 `TTS_FALLBACK_PROVIDER=edge|none` 自動備援、`GET /api/bot/tts/probe` 零金鑰可用性探測與純文字優雅降級。
 
 ### 縱深防禦安全架構

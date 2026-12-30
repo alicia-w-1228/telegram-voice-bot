@@ -99,7 +99,9 @@ Run the **Web Voice Console + Redis** in one command:
 git clone https://github.com/alicia-w-1228/telegram-voice-bot.git
 cd telegram-voice-bot
 cp .env.example .env
-# Edit .env: set GEMINI_API_KEY, ALLOWED_USER_IDS, and WEB_API_TOKEN (e.g. openssl rand -hex 32)
+# Edit .env: set ALLOWED_USER_IDS, WEB_API_TOKEN (e.g. openssl rand -hex 32),
+# and ANY ONE LLM backend: OpenAI-compatible (LLM_API_BASE + LLM_API_KEY),
+# zero-key local Ollama (LLM_API_BASE=http://127.0.0.1:11434/v1), or GEMINI_API_KEY
 docker compose up -d
 ```
 
@@ -128,20 +130,29 @@ docker compose --profile telegram up -d
 
 Run `npm run doctor` anytime to verify your local environment, Python venv, FFmpeg, and API keys.
 
-### API Key & Token Quick Reference (`GEMINI_API_KEY` vs `WEB_API_TOKEN`)
+### Feature × API Key Matrix (No Google Lock-In!)
 
-> **Zero hardcoded keys**: This repository ships with **no built-in or author API keys**. Every Gemini call runs strictly on the backend (never exposed to browser JS) using **your own** key and quota:
-> - **Local self-hosting**: read from your local `.env` file (`chmod 600 .env`).
-> - **Google AI Studio / Cloud Run preview**: automatically injected by the platform from your own **Secrets / Environment Variables** (no `.env` file required).
+> **You do NOT need a Google / AI Studio API key unless you use the Gemini Live Voice tab or Web Gemini STT.**  
+> **Zero hardcoded keys**: This repository ships with **no built-in or author API keys**. All model calls run strictly on the backend (never exposed to browser JS) using **your own** provider, key, or local Ollama instance (`chmod 600 .env` locally, or platform **Secrets** on cloud hosts).
+
+| Feature / Mode | Google `GEMINI_API_KEY` Required? | Supported LLM / Audio Providers |
+|---|---|---|
+| **Web Bot Text Chat + Free Edge-TTS / Local Piper Voice Reply** | **No** | Any **OpenAI-compatible API** (OpenAI, Groq, OpenRouter, DeepSeek via `LLM_API_BASE` + `LLM_API_KEY` + `LLM_MODEL`), **zero-key local Ollama / vLLM** (`LLM_API_BASE=http://127.0.0.1:11434/v1`), OR Google Gemini |
+| **Telegram Bot (Voice Notes + Text)** | **No** | Configured independently in `telegram-voice-bot/.env`: any OpenAI-compatible SSE endpoint (`ZEN_API_BASE`, including local Ollama) + Whisper / Edge-TTS / Piper |
+| **Live Voice Call Tab (`即時通話 Live`, Bidi WebSocket)** | **Yes (Optional Feature)** | Uses Google's proprietary **Gemini Live API** (`gemini-live-1`). Omitting `GEMINI_API_KEY` only disables this tab — it does **not** block startup or Web Bot chat when OpenAI-compatible/Ollama is set |
+| **Web Mic Audio Upload STT (`/api/bot/voice*`)** | **Yes (Optional Feature)** | Currently uses Gemini audio transcription; omit it if you only use Web text chat + Edge-TTS or the Telegram Bot (which uses Whisper) |
+
+#### Environment Variable Quick Reference
 
 | Variable | Purpose | Where to get / set it |
 |---|---|---|
-| **`GEMINI_API_KEY`** | Backend LLM, STT, and Gemini Live API calls | Create a Gemini API **auth key** in [Google AI Studio](https://aistudio.google.com/apikey) *(recommended)* or **Google Cloud Console** → set in `.env` (local) or platform **Secrets**. Supports new `AQ.` auth key formats (no `AIza` prefix required; per [Google docs](https://ai.google.dev/gemini-api/docs/api-key), Standard keys are rejected starting Sept 2026). |
-| **`WEB_API_TOKEN`** | Protects non-loopback / reverse-proxied `/api/*` and `/metrics` endpoints | **Self-generated** 32+ char random password (`openssl rand -hex 32`) — **not** a Telegram or Gemini key. Returns **HTTP 403** when unset on non-loopback/cloud hosts, and **HTTP 401** when set but missing/mismatched in `Authorization: Bearer` (enter it in the browser's **"API Token Required"** dialog; kept only in tab `sessionStorage`). |
+| **`LLM_PROVIDER`** / **`LLM_API_BASE`** / **`LLM_API_KEY`** / **`LLM_MODEL`** | **Pluggable Web LLM** (OpenAI, Groq, OpenRouter, DeepSeek, or zero-key local Ollama / vLLM) | Set `LLM_PROVIDER=openai`, `LLM_API_BASE=https://api.openai.com/v1` (or `http://127.0.0.1:11434/v1` for zero-key Ollama), `LLM_MODEL`, and `LLM_API_KEY` (optional for loopback). SSRF-guarded (`https://` remote or loopback-only `http://`). |
+| **`GEMINI_API_KEY`** *(optional if using OpenAI/Ollama)* | Required **only** for **Gemini Live Voice** (`gemini-live-1`), Web Gemini STT/TTS, or choosing Gemini as Web LLM | Create a Gemini API **auth key** in [Google AI Studio](https://aistudio.google.com/apikey) or **Google Cloud Console** → set in `.env` (local) or platform **Secrets**. Supports new `AQ.` auth key formats (per [Google docs](https://ai.google.dev/gemini-api/docs/api-key), Standard keys are rejected starting Sept 2026). |
+| **`WEB_API_TOKEN`** | Protects non-loopback / reverse-proxied `/api/*` and `/metrics` endpoints | **Self-generated** 32+ char random password (`openssl rand -hex 32`) — **not** a Telegram or LLM key. Returns **HTTP 403** when unset on non-loopback/cloud hosts, and **HTTP 401** when set but missing/mismatched in `Authorization: Bearer` (kept only in tab `sessionStorage`). |
 | **`ALLOWED_USER_IDS`** | Fail-closed user allowlist (comma-separated positive integers) | Your numeric Telegram User ID (look up via `@userinfobot` on Telegram or Bot API `getUpdates` → `message.from.id`), or any custom positive integer for **Web-only** use (`123456` is rejected). **Sensitive PII**: never commit your real Telegram User ID, paste it into issues, or expose it in screenshots. |
 | **`CSP_FRAME_ANCESTORS`** *(optional)* | Allows embedding inside trusted iframe previews | Defaults to `'none'` + `X-Frame-Options: DENY`. Set e.g. `'self' https://aistudio.google.com` only if hosting behind an iframe preview. |
 
-- **Default backend models** (overridable via `.env`): primary chat / STT `gemini-3.1-flash-lite` (`GEMINI_MODEL`), automatic fallback `gemini-4-hydrogen` (`GEMINI_FALLBACK_MODEL`), Gemini TTS `gemini-3.8-flash-lite-tts`, and real-time bidirectional voice `gemini-live-1` (`GEMINI_LIVE_MODEL`).
+- **Default Gemini models** (only used when Gemini is active; overridable via `.env`): primary chat / STT `gemini-3.1-flash-lite` (`GEMINI_MODEL`), automatic fallback `gemini-4-hydrogen` (`GEMINI_FALLBACK_MODEL`), Gemini TTS `gemini-3.8-flash-lite-tts`, and real-time bidirectional voice `gemini-live-1` (`GEMINI_LIVE_MODEL`).
 
 
 ### Option 4: Lightweight Telegram Bot Only (1C/1G VPS)
@@ -164,7 +175,7 @@ Systemd unit templates for 1C/1G and standard hosts are included in [`telegram-v
 ### Multi-Mode Voice & Multi-Turn Chat
 - **Telegram Bot**: Handles voice notes (`.ogg`/Opus, disk-streamed, capped at 5 MB on Tier-1 1C/1G and 10 MB on Tier-2) and text with SSE streaming edits, automatic UTF-16 message chunking (4,096 code-unit safe), **persistent multi-turn memory** (`CONVERSATION_STORAGE=auto|redis|sqlite|memory` with Redis TTL or WAL `0600` SQLite + fail-open L1 fallback), `/reset`, and `/verify`.
 - **Web Voice Console & Dynamic Admin (`Web Bot`)**: Browser microphone capture with live dB level metering, zero-copy binary upload (`/api/bot/voice-stream`), multi-bot switching, live voice stream diagnostics, **sub-second zero-downtime hot-reload** to the running Telegram Bot (`POST /api/bot/config` via Redis Pub/Sub + `500 ms` atomic `0600` JSON sync), and **live 5s Telegram Bot heartbeat + 50-entry redacted error log viewer** (`GET /api/bot/runtime-status`).
-- **Real-Time Live Call (`即時通話 Live`)**: Full-duplex WebSocket streaming to **Gemini Live API** (`gemini-live-1`, configurable via `GEMINI_LIVE_MODEL`), using browser `AudioWorklet` 16 kHz PCM capture, gapless 24 kHz PCM playback, instant **Barge-in** interruption, voice preset selection, and live bilingual transcripts — no Python/FFmpeg required for Live Call mode.
+- **Real-Time Live Call (`即時通話 Live`, optional — requires `GEMINI_API_KEY`)**: Full-duplex WebSocket streaming to **Gemini Live API** (`gemini-live-1`, configurable via `GEMINI_LIVE_MODEL`), using browser `AudioWorklet` 16 kHz PCM capture, gapless 24 kHz PCM playback, instant **Barge-in** interruption, voice preset selection, and live bilingual transcripts — no Python/FFmpeg required for Live Call mode.
 
 ### Adaptive Resource Profiles (`cgroup` v1/v2 Aware)
 Automatically detects host RAM and container cgroup limits to choose the safest concurrency profile (override via `DEPLOYMENT_PROFILE`):
@@ -177,8 +188,8 @@ Automatically detects host RAM and container cgroup limits to choose the safest 
 | **Tier-2L** | `> 4 GB` | 16 | 8 – 16 | 128 | 10 MB | up to 4 | Enabled |
 
 ### Pluggable AI Providers (Cloud or Local)
-- **LLM**: Google Gemini (`@google/genai` + Gemini Live `gemini-live-1`) on Web; any OpenAI-compatible SSE endpoint (`ZEN_API_BASE` / `ZEN_MODEL`) on Telegram — including local **Ollama / vLLM** (set any non-empty placeholder in `ZEN_API_KEY`, e.g., `ollama`, with zero cloud billing).
-- **STT**: Gemini audio transcription on Web, OpenAI Whisper API or self-hosted Whisper (`WHISPER_URL`) on Telegram (model & language hot-reloadable via Admin UI).
+- **LLM**: **Pluggable on both Web and Telegram** — use any OpenAI-compatible API (OpenAI, Groq, OpenRouter, DeepSeek) or **zero-key local Ollama / vLLM** (`LLM_API_BASE` on Web, `ZEN_API_BASE` on Telegram), OR Google Gemini (`GEMINI_API_KEY`, additionally unlocking Gemini Live `gemini-live-1`).
+- **STT**: OpenAI Whisper API or self-hosted Whisper (`WHISPER_URL`) on Telegram (model & language hot-reloadable via Admin UI); Gemini audio transcription on Web (optional, requires `GEMINI_API_KEY`).
 - **TTS**: Microsoft **Edge-TTS** (free, zero key), **OpenAI TTS** (SSRF-guarded `TTS_API_BASE`), local **Piper** (`.onnx` traversal-guarded WAV → MP3 via `-threads 1` FFmpeg), and **Gemini TTS** — with `TTS_FALLBACK_PROVIDER=edge|none`, `GET /api/bot/tts/probe` zero-secret readiness badges, and graceful text-only degradation.
 
 ### Defense-in-Depth Security
