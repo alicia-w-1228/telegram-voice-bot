@@ -216,7 +216,9 @@ def _is_anthropic_provider() -> bool:
 
 def _endpoint() -> str:
     if _is_anthropic_provider():
-        base = (ANTHROPIC_API_BASE or "https://api.anthropic.com/v1").strip().rstrip("/")
+        base = (
+            (ANTHROPIC_API_BASE or "https://api.anthropic.com/v1").strip().rstrip("/")
+        )
         if base.endswith("/messages"):
             return base
         if base.endswith("/v1"):
@@ -263,7 +265,9 @@ def _build_anthropic_messages(
         role = item.get("role")
         content = item.get("content", "")
         if role == "system":
-            system_prompt = f"{system_prompt}\n{content}".strip() if system_prompt else content
+            system_prompt = (
+                f"{system_prompt}\n{content}".strip() if system_prompt else content
+            )
             continue
         if role not in ("user", "assistant") or not content:
             continue

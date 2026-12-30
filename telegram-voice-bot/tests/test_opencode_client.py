@@ -723,7 +723,7 @@ class TestAnthropicNativeClient:
         part3 = "C" * 20
         full_secret = part1 + part2 + part3
         sse_lines = [
-            'event: message_start',
+            "event: message_start",
             'data: {"type":"message_start","message":{"id":"msg_1"}}',
             f'data: {{"type":"content_block_delta","delta":{{"type":"text_delta","text":"前綴 {part1}"}}}}',
             f'data: {{"type":"content_block_delta","delta":{{"type":"text_delta","text":"{part2}"}}}}',
