@@ -37,7 +37,7 @@ telegram-voice-bot/
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File .\start-win11.ps1
    ```
-3. 首次執行會自動以**隱藏輸入**引導設定 `.env` 中的 `GEMINI_API_KEY` 與必填的純數字 `ALLOWED_USER_IDS`（禁止留空或 `123456`），並自動鎖定 `.env` NTFS 專屬權限與執行後端安全閘道驗證。
+3. 首次執行會自動以**隱藏輸入**引導設定 `.env` 中的 `GEMINI_API_KEY`（Google AI Studio 或 Google Cloud Console 建立之 auth key）與必填的純數字 `ALLOWED_USER_IDS`（禁止留空或 `123456`；只用網頁版可填自訂正整數，Telegram User ID 可私訊 `@userinfobot` 或檢視 Bot API `getUpdates` 的 `message.from.id` 查詢，屬敏感個資請勿 commit、貼 Issue 或截圖），並自動鎖定 `.env` NTFS 專屬權限與執行後端安全閘道驗證。
 4. 瀏覽器開啟 **http://localhost:3000**（新手操作可搭配 [docs/USER_GUIDE_VISUAL.md](docs/USER_GUIDE_VISUAL.md)）。
 
 ---
@@ -52,7 +52,7 @@ telegram-voice-bot/
    ```bash
    chmod +x ./start-linux.sh && ./start-linux.sh
    ```
-3. 首次執行會自動建立 `.env`（並強制設定 `chmod 600`），依提示隱藏輸入 `GEMINI_API_KEY` 與必填的純數字 `ALLOWED_USER_IDS`，通過後端安全閘道驗證後即可啟動。
+3. 首次執行會自動建立 `.env`（並強制設定 `chmod 600`），依提示隱藏輸入 `GEMINI_API_KEY`（Google AI Studio 或 Google Cloud Console 建立之 auth key）與必填的純數字 `ALLOWED_USER_IDS`（只用網頁版可填自訂正整數；Telegram User ID 可私訊 `@userinfobot` 或看 Bot API `getUpdates` 查詢，屬敏感個資請勿 commit、貼 Issue 或截圖），通過後端安全閘道驗證後即可啟動。
 4. 本機瀏覽器開啟 **http://localhost:3000**（若部署於遠端 Linux IP，必須設定 32 字元以上高強度 `WEB_API_TOKEN` 並掛載 HTTPS 以啟用麥克風權限）。
 
 ## 🛠️ 開發環境與資安防護一鍵建置（DeveloperSetting）
