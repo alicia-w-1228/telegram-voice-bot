@@ -74,7 +74,10 @@ Get-FileHash .\telegram-voice-bot-v2.2.0-windows.zip -Algorithm SHA256
 2. 以 `npm ci --ignore-scripts` 安全安裝 Node 相依套件，並僅針對白名單套件執行 `npm rebuild esbuild`。
 3. 建立獨立虛擬環境 `telegram-voice-bot\.venv` 並以 `--require-hashes` 安裝正式版 Python 套件。
 4. 建立本機 `.env` 並透過 `icacls` 鎖定 NTFS 僅限目前帳號存取，請你**隱藏輸入 `GEMINI_API_KEY`**。
-5. 請你輸入 **`ALLOWED_USER_IDS`**（**必填**，輸入你的純數字 Telegram User ID 或自訂正整數，系統會自動拒絕留空或可猜測的範例 ID `123456`）。
+5. 請你輸入 **`ALLOWED_USER_IDS`**（**必填**，多人以逗號分隔；系統會自動拒絕留空或禁用範例 ID `123456`）：
+   - **敏感資料提醒**：Telegram User ID 屬於敏感的個人識別資料，**請勿 commit 進 Git、貼到 GitHub Issue 或出現在截圖中**。
+   - **只用網頁版**：可直接使用自訂本機專用正整數（禁 `123456`），不需填寫真實 Telegram User ID。
+   - **查詢自己的 Telegram User ID**：在 Telegram 私訊 `@userinfobot`（或對自己的 Bot 傳一則訊息後，於 Telegram Bot API `getUpdates` 回傳的 `message.from.id` 查看純數字 ID），取得後僅填入本機 `.env`。
 6. 自動執行強制安全驗證（`node scripts/doctor.mjs` + 後端 `SecurityGate`）：若非本機監聽缺少 32 字元以上高強度 `WEB_API_TOKEN`、使用弱密碼、或未完成必要設定，**後端會直接拒絕啟動或回傳 HTTP 403 鎖定操作介面**。
 7. 全部通過後，直接以正式版前端（`dist\`）啟動伺服器於 `http://localhost:3000`。
 
@@ -107,7 +110,7 @@ npm run doctor
 | 現象／錯誤識別碼 | 原因 | 修正方式 |
 |---|---|---|
 | `non_loopback_missing_web_token` 或 `trust_proxy_missing_web_token` | `HOST` 不是 `127.0.0.1` 或設了 `TRUST_PROXY=1`，但沒有 32 字元以上高強度 `WEB_API_TOKEN` | 本機使用請改回 `HOST=127.0.0.1` 並留空 `TRUST_PROXY`；遠端或雲端部署請產生 32-byte（64 字元 hex）高強度隨機密碼（Git Bash：`openssl rand -hex 32`，或 PowerShell：`$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToHexString($b)`）填入 `.env` 或雲端 Secrets 的 `WEB_API_TOKEN`（這不是 Telegram 或 Gemini 金鑰） |
-| `allowed_user_ids_missing` 或 `allowed_user_ids_banned_default` | 未填 `ALLOWED_USER_IDS` 或使用了禁用範例值 `123456` | 在 `.env`（或雲端 Secrets）填入自己的純數字 ID 或自訂正整數（可多個，以逗號分隔），並重新啟動 |
+| `allowed_user_ids_missing` 或 `allowed_user_ids_banned_default` | 未填 `ALLOWED_USER_IDS` 或使用了禁用範例值 `123456` | 在 `.env`（或雲端 Secrets）填入自己的純數字 Telegram User ID（可私訊 `@userinfobot` 查詢）或網頁版自訂正整數（可多個，以逗號分隔；屬敏感個資請勿外流），並重新啟動 |
 | `HTTP 403`（開本機網頁就被擋） | 系統 Proxy 把 `localhost` 繞到外部代理，附加了 `X-Forwarded-For` | 開啟 Windows Proxy 設定的「略過近端位址」選項 |
 | `Port 3000` 已被佔用 | 本機其他服務正在使用 3000 埠 | 在 `.env` 設定 `PORT=3001`（維持 `HOST=127.0.0.1`）後重啟 |
 | `python` / `ffmpeg` 找不到指令 | 剛安裝完尚未重開視窗，或安裝 Python 時未勾選加入 PATH | 關閉並重新開啟 PowerShell；若仍找不到，重新執行 Python 安裝程式勾選 `Add python.exe to PATH` |
@@ -124,7 +127,7 @@ npm run doctor
   icacls .env /inheritance:r /grant:r "${env:USERNAME}:(R,W)"
   ```
   **切勿直接解壓覆蓋舊的 `node_modules` 或 `.venv`**，以免殘留舊版相依套件。
-- **回報問題／分享截圖前必查**：**絕對不要**把 `.env`、`telegram-voice-bot\.env` 或本機 `live-state.json` 貼上 GitHub Issue 或傳給他人；需要提供診斷資訊時，請貼上 `npm run doctor` 的去敏輸出即可。
+- **回報問題／分享截圖前必查**：**絕對不要**把 `.env`、`telegram-voice-bot\.env`、本機 `live-state.json` 或你的真實 **Telegram User ID**（敏感個人識別資料）commit 進 Git、貼上 GitHub Issue 或出現在截圖中；需要提供診斷資訊時，請貼上 `npm run doctor` 的去敏輸出即可。
 - **發行驗證流程透明化**：每一版正式發行在發布前皆自動通過完整 CI、Windows 實機啟動驗證、Linux 發行包解壓實測與負向安全閘門測試，詳見 `docs\release\RELEASE_PROCESS.md`。
 
 ---
@@ -142,6 +145,6 @@ npm run doctor
    powershell -NoProfile -ExecutionPolicy Bypass -File .\start-win11.ps1
    ```
    *(If installing dependencies manually, always run `npm ci --ignore-scripts` followed by `npm rebuild esbuild` instead of plain `npm install`.)*
-3. **Complete mandatory security prompts**: Enter your `GEMINI_API_KEY` (masked input, locked via owner-only NTFS ACL on `.env`) and a non-empty numeric `ALLOWED_USER_IDS` (`123456` is rejected). The backend Security Gate automatically blocks startup or AI/voice requests (`HTTP 403`) if any security invariant is unmet.
+3. **Complete mandatory security prompts**: Enter your `GEMINI_API_KEY` (masked input, locked via owner-only NTFS ACL on `.env`) and a non-empty numeric `ALLOWED_USER_IDS` (`123456` is rejected; for Web-only usage you may use any custom positive integer, or look up your Telegram User ID via `@userinfobot` / Bot API `getUpdates` `message.from.id`). **Treat your Telegram User ID as sensitive PII** — never commit it, paste it into issues, or expose it in screenshots. The backend Security Gate automatically blocks startup or AI/voice requests (`HTTP 403`) if any security invariant is unmet.
 4. **Open `http://localhost:3000`** (bound strictly to `127.0.0.1` by default; required for browser microphone access). Bypass system proxies for local addresses. Run `npm run doctor` anytime for redacted diagnostics.
-5. **Upgrading**: Extract the new release into a fresh directory, copy only `.env`, and re-apply owner-only `icacls`. Never share `.env` or `live-state.json` when reporting issues.
+5. **Upgrading**: Extract the new release into a fresh directory, copy only `.env`, and re-apply owner-only `icacls`. Never share `.env`, `live-state.json`, or your real Telegram User ID when reporting issues.
