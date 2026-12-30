@@ -54,15 +54,15 @@ flowchart LR
 - **背景**：Issue #22 早期草稿參考 `.NET` 的 `IOptionsMonitor` 與 Razor Pages，但專案實際主力為 Python + Node/React。
 - **決策（已正式拍板）**：不引入 `.NET` / ASP.NET Core，直接擴充現有的 Node/Express + React 管理控制台與 `RuntimeConfigManager` 來 100% 滿足 Issue #22 的 FR-01、FR-02、FR-03 與 NFR-01/02/03。
 - **取捨理由**：
-  - 避免在 1C/1G 主機多背負一套 80–150 MB 的 `.NET` CLR 記憶體。
+  - 避免在 1C/1G 主機多背負一套 80–150 MB 的 `.NET` CLR 記憶體 **`[經驗估算，未另建容器實測]`**。
   - 直接複用已通過 CodeQL／Codacy 驗證的 `SecurityGate`、`BotGuard`、`express-rate-limit` 與去敏 UI，無需重新實作第二套安全機制。
   - 保留單一／精簡 Docker Compose 拓撲，不增加維運複雜度。
 
 ### ADR-02: 雙模式 `< 1 秒` 零停機熱重載（Redis Pub/Sub 主通道 + 共享原子 JSON 備援）
 - **背景**：`bot/config.py` 目前只在模組 import 時讀一次環境變數；`docker-compose.yml` 中 `web` 與 `telegram-bot` 各自掛載不同 Volume，導致設定無法互通。
 - **決策**：
-  - **Tier-2（有 Redis）**：Express 寫入 `SET tvb:runtime_config <json>` 並 `PUBLISH tvb:config_reload <version>`；Python Bot 啟動背景非同步訂閱讀取器（斷線自動指數退避重連 + 定期 10 秒對帳防漏訊），延遲通常 **< 50 ms**。
-  - **Tier-1（無 Redis 單機／單容器）**：Express 與 Python 共享同一 `RUNTIME_CONFIG_PATH`（`runtime-config.json`，原子寫入 temp + `fsync` + `rename`，權限 `0600`），Python 以輕量 `500 ms` `stat().st_mtime_ns` 輪詢重載，延遲 **< 600 ms**。
+  - **Tier-2（有 Redis）**：Express 寫入 `SET tvb:runtime_config <json>` 並 `PUBLISH tvb:config_reload <version>`；Python Bot 啟動背景非同步訂閱讀取器（斷線自動指數退避重連 + 定期 10 秒對帳防漏訊），預期延遲 **< 50 ms** **`[經驗估算，未另建負載壓測]`**。
+  - **Tier-1（無 Redis 單機／單容器）**：Express 與 Python 共享同一 `RUNTIME_CONFIG_PATH`（`runtime-config.json`，原子寫入 temp + `fsync` + `rename`，權限 `0600`），Python 以輕量 `500 ms` **`[實作設定值]`** `stat().st_mtime_ns` 輪詢重載，預期延遲 **< 600 ms** **`[理論估算：輪詢週期＋檔案讀取]`**。
   - **`docker-compose.yml` 同步更新**：為 `web` 與 `telegram-bot` 補上共享 `shared_config` Volume（若未啟用 Redis 也能互通）。
 - **Fail-Closed 保護**：若熱重載讀到損毀 JSON 或驗證失敗，Python Bot 保留最後一份已知良好設定，絕不清空 `ALLOWED_USER_IDS` 或覆寫成開放狀態。
 
@@ -131,9 +131,11 @@ flowchart LR
 
 ## 6. Failure Modes & 1C/1G Resource Budget
 
+> ⚠️ 下表記憶體數字皆為 **`[架構估算，未經 profiler 實測]`**；筆數與併發數上限為 **`[設計上限]`**。
+
 | 元件 | 預估額外記憶體（1C/1G） | 故障時降級行為 |
 |---|---|---|
-| SQLite `conversations.sqlite3`（WAL） | ~2–4 MB（僅 100 chat 上限） | I/O 錯誤時自動降級純 L1 記憶體，不中斷回覆 |
-| `RuntimeConfigManager`（500ms `stat` / Redis Pub/Sub） | < 1 MB | 連線中斷或 JSON 損毀時保留最後有效設定（Fail-Closed） |
-| Bot Heartbeat + 50 筆錯誤 Ring Buffer | < 100 KB | 心跳過期 > 20s 顯示「Telegram Bot 離線」，不影響 Web Bot |
-| Piper WAV → MP3 轉碼 | 複用既有 `FFMPEG_CONCURRENCY=1` + `-threads 1` | 轉碼或 Piper 失敗時依 `TTS_FALLBACK_PROVIDER` 降級至 Edge-TTS 或純文字 |
+| SQLite `conversations.sqlite3`（WAL） | ~2–4 MB **`[估算]`**（僅 100 chat **`[設計上限]`**） | I/O 錯誤時自動降級純 L1 記憶體，不中斷回覆 |
+| `RuntimeConfigManager`（500ms `stat` / Redis Pub/Sub） | < 1 MB **`[估算]`** | 連線中斷或 JSON 損毀時保留最後有效設定（Fail-Closed） |
+| Bot Heartbeat + 50 筆錯誤 Ring Buffer | < 100 KB **`[估算]`** | 心跳過期 > 20s 顯示「Telegram Bot 離線」，不影響 Web Bot |
+| Piper WAV → MP3 轉碼 | 複用既有 `FFMPEG_CONCURRENCY=1` + `-threads 1` **`[實作設定值]`** | 轉碼或 Piper 失敗時依 `TTS_FALLBACK_PROVIDER` 降級至 Edge-TTS 或純文字 |

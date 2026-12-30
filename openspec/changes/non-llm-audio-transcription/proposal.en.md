@@ -40,9 +40,9 @@ This proposal defines a **pluggable, zero-LLM, 1C/1G-safe** audio transcription 
 
 2. **Pluggable Non-LLM ASR Engine Abstraction (`pluggable-stt-provider`)**
    - Unified `STT_PROVIDER=auto|whisper_cpp|faster_whisper|http_whisper|gemini` interface (with this feature strictly invoking non-LLM backends):
-     - **`whisper_cpp` (Recommended for Tier-1 1C/1G)**: Native C++ `whisper-cli` + quantized GGML models (`tiny`/`base`/`small`) with `-t 1` single-thread lock and minimal RAM (~120 MB RSS for `tiny` Q5_1, zero PyTorch bloat).
+     - **`whisper_cpp` (Recommended for Tier-1 1C/1G)**: Native C++ `whisper-cli` + quantized GGML models (`tiny`/`base`/`small`) with `-t 1` single-thread lock and minimal RAM (~120 MB RSS for `tiny` Q5_1 per upstream docs `[Estimated — Unmeasured]`, zero PyTorch bloat).
      - **`faster_whisper` (Recommended for >= 2 GB RAM / Desktop)**: Optional Python CTranslate2 INT8 backend (no PyTorch) with built-in Silero VAD and strong Traditional Chinese accuracy.
-     - **`http_whisper` (~0 MB local inference RAM)**: SSRF-guarded OpenAI-compatible `/v1/audio/transcriptions` client for self-hosted `whisper.cpp --server` / `faster-whisper-server` or dedicated remote ASR servers (non-LLM).
+     - **`http_whisper` (No local inference RAM `[Design Property]`)**: SSRF-guarded OpenAI-compatible `/v1/audio/transcriptions` client for self-hosted `whisper.cpp --server` / `faster-whisper-server` or dedicated remote ASR servers (non-LLM).
    - New zero-secret readiness probe `GET /api/bot/stt/probe` (mirroring `GET /api/bot/tts/probe`).
    - Optionally lets Web Bot mic voice chat (`/api/bot/voice*`) use the same non-LLM `STTProvider` instead of Gemini STT.
 

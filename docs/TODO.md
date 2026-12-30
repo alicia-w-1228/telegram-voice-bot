@@ -29,7 +29,8 @@
 - [x] **支援 `AQ.` 新格式 Gemini auth key 驗證與跨語言脫敏（Issue #148），並全站補齊 Telegram User ID PII 保護提醒（Issue #150）** — `完成日期：2026-12-30`（PRs #149, #151）
 - [x] **達成全站 100% EN ↔ 繁體中文雙語文件對等與發行包頂層雙語 `INSTALL.{md,en.md}`** — `完成日期：2026-12-30`（PR #159）
 - [x] **新增可抽換 Web LLM 供應商（`server/llmProvider.ts`：OpenAI 相容／免金鑰地端 Ollama＋防 SSRF 閘門），解除 Google Gemini 鎖定並於全站文件補上「功能 × API 金鑰矩陣」** — `完成日期：2026-12-30`（PR #160，Node 測試增至 170 項、Python 421 項）
-- [x] **歸檔 `v2.3.1` 雙語 OpenSpec 變更與 ADR-01～05、補齊 `VERSION_UPDATE`／`CHANGELOG`／`openspec/README` 並起草「不使用 LLM 之音檔逐字稿」待審閱提案** — `完成日期：2026-12-30`（PR #161 與本輪文件審計 PR）
+- [x] **歸檔 `v2.3.1` 雙語 OpenSpec 變更與 ADR-01～05、補齊 `VERSION_UPDATE`／`CHANGELOG`／`openspec/README` 並起草「不使用 LLM 之音檔逐字稿」待審閱提案** — `完成日期：2026-12-30`（PR #161、PR #162）
+- [x] **全面補標 OpenSpec／`VERSION_UPDATE` 數值來源（明確區分 `[實測]`、`[估算／待實測]`、`[設計上限]`、`[Schema 範例]`）並修正 `TODO` 檔案行數為 `wc -l` 實測值** — `完成日期：2026-12-30`（`v2.3.1-rc.8`，純文件異動）
 
 ---
 
@@ -44,7 +45,7 @@
   - 說明：消除 `docs/測試覆蓋矩陣.md` 中剩餘的網頁端 ❌ 測試缺口。
 
 ### 中優先（程式碼架構重構與實機驗證）
-- [ ] **依 `refactory.md` 分批拆分大型檔案 `server.ts`（~3,920 行）與 `BotLiveConsole.tsx`（~3,400 行）** — `建立日期：2026-12-29`
+- [ ] **依 `refactory.md` 分批拆分大型檔案 `server.ts`（3,921 行 `[實測]`）與 `BotLiveConsole.tsx`（3,756 行 `[實測]`）** — `建立日期：2026-12-29`
   - 說明：拆成 routes / controllers / services 與 React hooks / 子元件，維持對外 API 與行為 100% 不變（並加回歸測試）。
 - [ ] **實機驗證 `DeveloperSetting/setup-dev-linux.sh` 與 `DeveloperSetting/setup-dev-mac.sh`** — `建立日期：2026-12-29`
   - 說明：目前 `start-linux.sh` 與 `start-win11.ps1` 已於 CI 實機驗證，但開發機初始化腳本尚未於獨立實機跑完一輪。

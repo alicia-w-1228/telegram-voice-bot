@@ -56,7 +56,7 @@ flowchart LR
   3. When only `OPENAI_API_KEY` is present (no `GEMINI_API_KEY`) → auto-select OpenAI cleanly.
 - **Rejected Alternative**:
   - *Adopting LangChain or Vercel AI SDK*: Significantly expands `node_modules` supply-chain surface and maintenance burden; standard `/chat/completions` requires ~80 lines of native `fetch` with zero new dependencies and 100% deterministic unit tests.
-- **1C/1G Memory Impact**: `~0 MB` (zero new npm packages, no persistent connection pools).
+- **1C/1G Memory Impact**: `~0 MB` **`[Architectural estimate — unprofiled]`** (`0` new npm packages **`[Measured]`**, no persistent connection pools).
 
 ---
 
@@ -122,6 +122,6 @@ flowchart LR
 
 ## 5. 1C/1G Memory & Resource Impact
 
-- **New runtime dependencies**: `0` (`server/llmProvider.ts` relies purely on Node 22 native `fetch`, `URL`, and `AbortController`).
-- **Resident memory overhead**: `< 1 MB` (bounded sliding-window token usage counters with periodic pruning).
-- **Frontend bundle impact**: `0 bytes` (all LLM routing, SSRF guards, and BotGuard rate limiters run strictly server-side).
+- **New runtime dependencies**: `0` **`[Measured]`** (`server/llmProvider.ts` relies purely on Node 22 native `fetch`, `URL`, and `AbortController`).
+- **Resident memory overhead**: `< 1 MB` **`[Architectural estimate — unprofiled]`** (bounded sliding-window token usage counters with periodic pruning).
+- **Frontend bundle impact**: `0 bytes` **`[Measured]`** (all LLM routing, SSRF guards, and BotGuard rate limiters run strictly server-side).
