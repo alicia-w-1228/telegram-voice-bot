@@ -134,19 +134,19 @@ function inspectGeminiKeyConfig(): { state: ApiKeyState; hint: string } {
   if (!trimmed) {
     return {
       state: 'missing',
-      hint: '尚未設定 GEMINI_API_KEY。本機請執行啟動腳本（start-win11.ps1 / ./start-linux.sh）隱藏輸入並寫入 .env，或於雲端環境變數 / Secrets 設定。',
+      hint: '尚未設定 GEMINI_API_KEY。請至 Google AI Studio（建議，https://aistudio.google.com/apikey）或 Google Cloud Console 建立 Gemini API 的 auth key（2026 年 9 月起已拒絕 Standard key），並透過啟動腳本隱藏寫入 .env 或於雲端 Secrets 設定。',
     };
   }
   if (PLACEHOLDER_KEY_RE.test(trimmed)) {
     return {
       state: 'placeholder',
-      hint: '偵測到 GEMINI_API_KEY 仍是範例佔位字（例如 MY_GEMINI_API_KEY）。請至 https://aistudio.google.com/apikey 取得真實金鑰後更新 .env 並重啟伺服器。',
+      hint: '偵測到 GEMINI_API_KEY 仍是範例佔位字（例如 MY_GEMINI_API_KEY）。請至 Google AI Studio（建議，https://aistudio.google.com/apikey）或 Google Cloud Console 建立 Gemini API 的 auth key 後更新 .env 並重啟伺服器（2026 年 9 月起已拒絕 Standard key）。',
     };
   }
   if (/\s/.test(trimmed) || trimmed.length < 20) {
     return {
       state: 'invalid_format',
-      hint: 'GEMINI_API_KEY 格式異常（包含空白或長度不足 20 字元）。請重新複製完整金鑰至 .env，避免多餘空格或換行。',
+      hint: 'GEMINI_API_KEY 格式異常（包含空白或長度不足 20 字元）。請重新複製完整 auth key 至 .env，避免多餘空格或換行。',
     };
   }
   return {

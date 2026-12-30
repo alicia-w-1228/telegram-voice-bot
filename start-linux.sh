@@ -114,8 +114,8 @@ is_invalid_key() {
   if [ -z "$k" ] || [ "${#k}" -lt 20 ]; then
     return 0
   fi
-  # Strict allowlist: Gemini API keys only contain [A-Za-z0-9_-] (blocks quotes, $, backticks, spaces)
-  if ! printf '%s' "$k" | grep -qE '^[A-Za-z0-9_-]{20,}$'; then
+  # Strict allowlist: Gemini API auth keys (including AQ. format) only contain [A-Za-z0-9._-] (blocks quotes, $, backticks, spaces)
+  if ! printf '%s' "$k" | grep -qE '^[A-Za-z0-9._-]{20,}$'; then
     return 0
   fi
   if printf '%s' "$k" | grep -qiE '^(MY_GEMINI_API_KEY|YOUR_API_KEY|YOUR_GEMINI_API_KEY|REPLACE_ME|CHANGEME|EXAMPLE|TEST|XXX+|TODO)$'; then
@@ -127,13 +127,15 @@ is_invalid_key() {
 EXISTING_KEY="${GEMINI_API_KEY:-$(read_env_val GEMINI_API_KEY)}"
 if is_invalid_key "$EXISTING_KEY"; then
   echo ""
-  echo "尚未設定有效的 GEMINI_API_KEY（免費申請：https://aistudio.google.com/apikey）"
-  echo "請直接貼上你的 Gemini API Key（輸入過程會自動隱藏，只寫入本機 .env）："
+  echo "尚未設定有效的 GEMINI_API_KEY。"
+  echo "請至 Google AI Studio（建議，https://aistudio.google.com/apikey）或 Google Cloud Console 建立 Gemini API 的 auth key。"
+  echo "（支援 AQ. 等新格式 auth key；依 Google 文件，2026 年 9 月起已拒絕 Standard key）"
+  echo "請直接貼上你的 Gemini API auth key（輸入過程會自動隱藏，只寫入本機 .env）："
   read -rsp "GEMINI_API_KEY: " INPUT_KEY
   echo ""
   INPUT_KEY="$(printf '%s' "$INPUT_KEY" | tr -d '\r\n')"
   if is_invalid_key "$INPUT_KEY"; then
-    echo "錯誤：金鑰為空或格式無效（Gemini API Key 不含空白且長度至少 20 字元）。請重新執行 ./start-linux.sh" >&2
+    echo "錯誤：金鑰為空或格式無效（僅允許英數字與 . _ -，不含空白且長度至少 20 字元）。請重新執行 ./start-linux.sh" >&2
     exit 1
   fi
   write_env_val "GEMINI_API_KEY" "$INPUT_KEY"

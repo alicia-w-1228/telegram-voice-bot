@@ -200,22 +200,22 @@ async function main() {
           ? '.env 存在但 GEMINI_API_KEY 為空'
           : '找不到 .env 檔案',
       cloudRuntime
-        ? '請在 AI Studio / Cloud Run Secrets 設定 GEMINI_API_KEY（不需要建立 .env 檔）'
+        ? '請至 Google AI Studio（建議，https://aistudio.google.com/apikey）或 Google Cloud Console 建立 Gemini API 的 auth key 並寫入雲端 Secrets（2026 年 9 月起已拒絕 Standard key）'
         : IS_WIN
-          ? '執行 .\\start-win11.ps1 依畫面提示隱藏輸入金鑰（至 https://aistudio.google.com/apikey 免費申請）'
-          : '執行 ./start-linux.sh 依畫面提示隱藏輸入金鑰（至 https://aistudio.google.com/apikey 免費申請）'
+          ? '執行 .\\start-win11.ps1 隱藏輸入 auth key（請至 Google AI Studio https://aistudio.google.com/apikey 或 Google Cloud Console 建立，2026 年 9 月起已拒絕 Standard key）'
+          : '執行 ./start-linux.sh 隱藏輸入 auth key（請至 Google AI Studio https://aistudio.google.com/apikey 或 Google Cloud Console 建立，2026 年 9 月起已拒絕 Standard key）'
     );
   } else if (PLACEHOLDER_RE.test(apiKey)) {
     fail(
       'GEMINI_API_KEY 仍是範例佔位字',
-      '尚未替換成真實的 Gemini API Key',
-      '請在雲端 Secrets 或本機 .env 填入 https://aistudio.google.com/apikey 取得的金鑰'
+      '尚未替換成真實的 Gemini API auth key',
+      '請至 Google AI Studio（建議，https://aistudio.google.com/apikey）或 Google Cloud Console 建立 Gemini API 的 auth key 並填入 .env 或雲端 Secrets（2026 年 9 月起已拒絕 Standard key）'
     );
   } else if (/\s/.test(apiKey) || apiKey.length < 20) {
     fail(
       'GEMINI_API_KEY 格式異常',
-      '金鑰包含空白或長度過短（Gemini API Key 通常為 39 字元且不含空白）',
-      '請重新複製完整金鑰並確認沒有多餘空格或換行'
+      '金鑰包含空白或長度不足 20 字元（支援 AQ. 等新格式 auth key，不限定 AIza 前綴）',
+      '請重新複製完整 auth key 並確認沒有多餘空格或換行'
     );
   } else {
     pass('GEMINI_API_KEY 格式檢查', '已設定且非範例佔位字（已遮罩不顯示）');

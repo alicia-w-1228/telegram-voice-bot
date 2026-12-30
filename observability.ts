@@ -118,6 +118,7 @@ export function getRecentSpans(traceId?: string): CompletedSpan[] {
 
 const SECRET_PATTERNS: Array<[RegExp, string]> = [
   [/AIza[0-9A-Za-z_-]{35}/g, '***REDACTED***'],
+  [/\bAQ\.[0-9A-Za-z._-]{20,}\b/g, '***REDACTED***'],
   [/ghp_[0-9A-Za-z]{36}/g, '***REDACTED***'],
   [/github_pat_[0-9A-Za-z_]{20,}/g, '***REDACTED***'],
   [/\bsk-[0-9A-Za-z_-]{20,}\b/g, '***REDACTED***'],

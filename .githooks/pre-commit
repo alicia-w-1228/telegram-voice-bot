@@ -58,8 +58,8 @@ fi
 # 2. Zero-dependency scan of added lines in staged diff for common API key patterns
 ADDED_LINES=$(git diff --cached -U0 -- . ':(exclude)*.lock' ':(exclude)package-lock.json' ':(exclude)public/*.zip' | grep '^+' | grep -v '^+++')
 
-if printf '%s\n' "$ADDED_LINES" | grep -qE 'AIza[0-9A-Za-z_-]{35}'; then
-  echo "[防呆攔截] 偵測到疑似 Google / Gemini API Key (AIza...) 存在於本次變更中！" >&2
+if printf '%s\n' "$ADDED_LINES" | grep -qE 'AIza[0-9A-Za-z_-]{35}|AQ\.[0-9A-Za-z._-]{20,}'; then
+  echo "[防呆攔截] 偵測到疑似 Google / Gemini API Key (AIza... / AQ....) 存在於本次變更中！" >&2
   BLOCKED=1
 fi
 
