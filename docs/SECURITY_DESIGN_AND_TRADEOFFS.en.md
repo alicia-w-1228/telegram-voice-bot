@@ -228,9 +228,17 @@ Single-machine performance benchmarks are recorded in [`LOAD_TEST_REPORT.md`](..
 | Python / Node injection rule parity and secret masking | `npm run test:guard`, `tests/unit/prompt-guard.corpus.test.ts`, `tests/unit/observability.test.ts` |
 | Backend fail-closed security gate | `tests/unit/security-gate.test.ts`, `telegram-voice-bot/tests/test_main.py`, `.github/workflows/release.yml` |
 | Parameter tampering type defense and domain validation | `tests/unit/codeql-hardening.test.ts`, CodeQL `Analyze (javascript-typescript)` |
-| BotGuard scoring, AES-256-GCM tokens, and quarantine | `telegram-voice-bot/tests/test_bot_guard.py`, `tests/unit/bot-guard.test.ts` |
+| BotGuard scoring, AES-256-GCM tokens, HTTP 429 rate limits, and quarantine | `telegram-voice-bot/tests/test_bot_guard.py`, `tests/unit/bot-guard.test.ts` |
+| Pluggable Web LLM (OpenAI / zero-key Ollama) and `LLM_API_BASE` SSRF guard | `tests/unit/llm-provider.test.ts`, `tests/unit/security-gate.test.ts` |
 | Quotas, Redis read-only health, fallback, and leases | `telegram-voice-bot/tests/test_redis_client.py`, `telegram-voice-bot/tests/test_worker.py` |
 | Lockfile freshness, hash enforcement, malicious version scanning | `.github/workflows/ci.yml`, `scripts/check-malicious-packages.mjs`, `tests/unit/malicious-scan.test.ts` |
 | Real-machine verification of Linux / Windows release packages | `.github/workflows/release.yml` (`verify-windows` and extracted Linux Smoke Test) |
 
 **Not proven by automation**: whether every newly added output site is wired through masking (relies on review), live-machine verification of `DeveloperSetting/setup-dev-linux.sh` and `setup-dev-mac.sh`, and multi-host horizontal scaling load tests.
+
+## 9. Formal OpenSpec Change Specs & Architecture Decision Records (ADRs)
+
+Every major change's motivation, explicit trade-offs (including rejected alternatives, failure modes, and 1C/1G memory impact) is archived under `openspec/changes/` per `openspec/config.yaml`:
+
+- **`v2-3-1-pluggable-llm-and-security-hardening`** (PRs `#131`–`#160`): [Proposal](../openspec/changes/v2-3-1-pluggable-llm-and-security-hardening/proposal.en.md) · [Design & ADR-01–05](../openspec/changes/v2-3-1-pluggable-llm-and-security-hardening/design.en.md) · [Tasks](../openspec/changes/v2-3-1-pluggable-llm-and-security-hardening/tasks.en.md) (covers pluggable Web LLM + SSRF guard, `GEMINI_API_KEY` scope separation, BotGuard `human` bypass removal & HTTP 429 limits, `AQ.` key compatibility, PII hygiene, and bilingual release governance)
+- **`align-issues-22-25-26`** (Issues `#22`, `#25`, `#26`): [Proposal](../openspec/changes/align-issues-22-25-26/proposal.en.md) · [Design & ADR-01–04](../openspec/changes/align-issues-22-25-26/design.en.md) · [Tasks](../openspec/changes/align-issues-22-25-26/tasks.en.md)
