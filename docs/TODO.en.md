@@ -29,7 +29,8 @@
 - [x] **Added `AQ.` Gemini auth key regex support & cross-language redaction (Issue #148), plus consistent Telegram User ID PII protection warnings (Issue #150)** — `Completed: 2026-12-30` (PRs #149, #151)
 - [x] **Completed 100% EN ↔ Traditional Chinese documentation parity and bilingual `INSTALL.{md,en.md}` in release archives** — `Completed: 2026-12-30` (PR #159)
 - [x] **Added pluggable Web LLM provider (`server/llmProvider.ts`: OpenAI-compatible / zero-key local Ollama + SSRF guard), eliminating Google Gemini lock-in and adding the Feature × API Key Matrix across all bilingual docs** — `Completed: 2026-12-30` (PR #160; 170 Node + 421 Python unit tests)
-- [x] **Archived `v2.3.1` bilingual OpenSpec & ADR-01–05, synchronized `VERSION_UPDATE` / `CHANGELOG` / `openspec/README`, and drafted the awaiting-approval `non-llm-audio-transcription` OpenSpec** — `Completed: 2026-12-30` (PR #161 and current docs audit PR)
+- [x] **Archived `v2.3.1` bilingual OpenSpec & ADR-01–05, synchronized `VERSION_UPDATE` / `CHANGELOG` / `openspec/README`, and drafted the awaiting-approval `non-llm-audio-transcription` OpenSpec** — `Completed: 2026-12-30` (PR #161, PR #162)
+- [x] **Explicitly labeled number provenance across OpenSpec & `VERSION_UPDATE` docs (`[Measured]`, `[Estimated — Unmeasured]`, `[Design Limit]`, `[Schema Example]`) and corrected `TODO` line counts to exact `wc -l` measurements** — `Completed: 2026-12-30` (`v2.3.1-rc.8`, docs-only)
 
 ---
 
@@ -44,7 +45,7 @@
   - Notes: Closes the remaining web-side ❌ test gaps in `docs/TEST_COVERAGE_MATRIX.en.md`.
 
 ### Medium Priority (Code Architecture Refactoring & Live-Machine Verification)
-- [ ] **Incrementally split oversized files `server.ts` (~3,920 lines) and `BotLiveConsole.tsx` (~3,400 lines) according to `refactory.md`** — `Created: 2026-12-29`
+- [ ] **Incrementally split oversized files `server.ts` (3,921 lines `[Measured]`) and `BotLiveConsole.tsx` (3,756 lines `[Measured]`) according to `refactory.md`** — `Created: 2026-12-29`
   - Notes: Decompose into routes / controllers / services and React hooks / sub-components while keeping external APIs and behavior 100% unchanged (with regression tests added).
 - [ ] **Run live-machine verification for `DeveloperSetting/setup-dev-linux.sh` and `DeveloperSetting/setup-dev-mac.sh`** — `Created: 2026-12-29`
   - Notes: `start-linux.sh` and `start-win11.ps1` are already verified on real runners in CI, but the developer machine bootstrap scripts have not yet completed a full run on standalone machines.

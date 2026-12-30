@@ -50,16 +50,20 @@ flowchart LR
 
 ## 3. Architectural Decision Records & Trade-offs (ADRs — Pending Approval)
 
+> **Number Provenance Notice**: This proposal is currently **`proposed` (not yet implemented)**. Every numeric figure below is explicitly tagged by provenance: **`[Estimated — Unmeasured]`** (upstream project literature / architectural estimates, NOT yet benchmarked on this host), **`[Design Limit]`** (proposed default safety cap), or **`[Schema Example]`** (illustrative API JSON values). After implementation, real benchmarks will replace estimates and be tagged **`[Measured]`**.
+
 ### ADR-01: Non-LLM ASR Engine Comparison & 3-Backend Pluggable Abstraction (Status: 🟡 Proposed)
 
-| Candidate Engine | 1C/1G VPS Fit | zh-TW / Multilingual Quality | Peak RSS | Setup Friction | Recommended Role |
+*(All RSS and speedup numbers in the table below are **`[Estimated — Unmeasured]`** from upstream documentation, not yet measured locally)*:
+
+| Candidate Engine | 1C/1G VPS Fit | zh-TW / Multilingual Quality | Reference Peak RSS `[Estimated — Unmeasured]` | Setup Friction | Recommended Role |
 |---|---|---|---|---|---|
 | **1. `whisper.cpp` (`whisper-cli` + quantized GGML)** | ✅ **Best** (`-t 1` steady) | ⭐⭐⭐⭐ (`base`/`small` + `--prompt` zh-TW prior) | `tiny` Q5_1 ~120 MB<br>`base` Q5_1 ~200 MB<br>`small` Q5_1 ~450 MB | Medium (single binary + `.bin` model) | **Primary for Tier-1 1C/1G** |
 | **2. `faster-whisper` (CTranslate2 INT8 + Silero VAD)** | ⚠️ Tight (>= 2 GB RAM recommended) | ⭐⭐⭐⭐⭐ (excellent VAD silence filtering) | `tiny` ~300 MB<br>`small` ~700 MB | Low (`pip install -r requirements-stt.txt`) | **Primary for Desktop / Tier-2** |
-| **3. `sherpa-onnx` (SenseVoiceSmall INT8)** | ✅ **Very Fast** (non-autoregressive, 5–10x CPU speed) | ⭐⭐⭐⭐⭐ (top Mandarin/English code-switching) | ~280–350 MB | Medium (ONNX Runtime + model bundle) | **Future Phase 2 extension** |
-| **4. `http_whisper` (External pure ASR HTTP server)** | ✅ **Best** (~0 MB local inference) | ⭐⭐⭐⭐⭐ (depends on remote ASR model) | **~0 MB** | Very Low (set `STT_API_BASE`) | **Best when external ASR server exists** |
-| **5. Vosk / Kaldi (legacy lightweight acoustic)** | ✅ Ultra-light (~80 MB) | ⭐⭐ (weak punctuation & zh-TW code-switching) | ~80 MB | Low | ❌ **Not recommended as primary** |
-| **6. Browser `Web Speech API` (`SpeechRecognition`)** | ✅ 0 MB server load | ⭐⭐⭐ (live mic only) | 0 MB server | Zero install | ❌ **Cannot satisfy audio-file transcription** (browser spec cannot ingest audio files, streams audio to Google/Apple cloud, non-offline & inconsistent across browsers) |
+| **3. `sherpa-onnx` (SenseVoiceSmall INT8)** | ✅ **Fast** (non-autoregressive, upstream claims 5–10x CPU speed `[Estimated — Unmeasured]`) | ⭐⭐⭐⭐⭐ (top Mandarin/English code-switching) | ~280–350 MB | Medium (ONNX Runtime + model bundle) | **Future Phase 2 extension** |
+| **4. `http_whisper` (External pure ASR HTTP server)** | ✅ **Best** (no local model loaded) | ⭐⭐⭐⭐⭐ (depends on remote ASR model) | ~0 MB local inference `[Design Property]` | Very Low (set `STT_API_BASE`) | **Best when external ASR server exists** |
+| **5. Vosk / Kaldi (legacy lightweight acoustic)** | ✅ Ultra-light | ⭐⭐ (weak punctuation & zh-TW code-switching) | ~80 MB | Low | ❌ **Not recommended as primary** |
+| **6. Browser `Web Speech API` (`SpeechRecognition`)** | ✅ 0 MB server load `[Design Property]` | ⭐⭐⭐ (live mic only) | 0 MB server `[Design Property]` | Zero install | ❌ **Cannot satisfy audio-file transcription** (browser spec cannot ingest audio files, streams audio to Google/Apple cloud, non-offline & inconsistent across browsers) |
 
 - **Proposed Decision**: Implement a pluggable **`STTProvider`** supporting **`whisper_cpp` + `faster_whisper` + `http_whisper`** (keeping `sherpa_onnx` cleanly pluggable later):
   - `STT_PROVIDER=auto` precedence: `whisper_cpp` (if binary + model configured) → `faster_whisper` (if installed in venv & host RAM > 1 GB) → `http_whisper` (if `STT_API_BASE` / `WHISPER_URL` configured).
@@ -73,11 +77,11 @@ flowchart LR
 
 - **Problem**: A 20-minute meeting MP3 or a malicious 200 KB `.ogg` compressed-silence bomb expanding to 10 hours can OOM or lock CPU on 1C/1G hosts; meanwhile, blind hard-splitting at exactly `180.0s` slices words in half.
 - **Proposed Decision**:
-  1. **Tier-Aware Caps** (auto-scaled from `DEPLOYMENT_PROFILE`, overridable via env):
+  1. **Tier-Aware Default Caps `[Design Limit]`** (auto-scaled from `DEPLOYMENT_PROFILE`, overridable via env):
      - **Tier-1 (1C/1G)**: max `10 MB`, max `600 s` (10 min), ASR concurrency `1`, FFmpeg `-threads 1`, timeout `180s`.
      - **Tier-2 (> 1 GB RAM)**: max `25 MB`, max `1800 s` (30 min), ASR concurrency `1–2`, timeout `300s`.
   2. **Pre-Decode `ffprobe` Gate**: Inspect true container duration and presence of an audio stream BEFORE decoding; reject oversized/non-audio files immediately with `HTTP 413 / 422`.
-  3. **Silence-Aware Chunking with Overlap Fallback ($O(1)$ Memory)**:
+  3. **Silence-Aware Chunking with Overlap Fallback ($O(1)$ Memory `[Design Limit]`)**:
      - For audio exceeding `180 s`, run lightweight `ffmpeg -af silencedetect=noise=-35dB:d=0.4` to find the nearest silence pause inside each target window `[150s, 180s]` for clean word boundaries.
      - If no silence occurs in that 30-second window (continuous fast speech), fall back to **`2 s` overlap chunking** with deterministic timestamp midpoint deduplication.
      - Unlink each chunk immediately after inference and accumulate offset timestamps (`segment.startSec += chunkOffsetSec`), keeping RAM **$O(1)$ regardless of audio length**.
@@ -120,7 +124,7 @@ flowchart LR
   - `Authorization: Bearer <WEB_API_TOKEN>` (required off-loopback) & `X-Bot-Guard-Token`
 - **Body**: Raw binary audio stream (never Base64 JSON).
 
-### Response (`format=json`)
+### Response (`format=json` — values below are **`[Schema Example]`**, not measured latency)
 ```json
 {
   "ok": true,
@@ -155,8 +159,8 @@ flowchart LR
 
 | Risk Scenario | Severity | Mitigation | Rollback / Degradation |
 |---|---|---|---|
-| Tier-1 (1C/1G) selecting `faster_whisper` (`large-v3`) → OOM | High | Proactively block oversized models via cgroup/RAM tier and advise `whisper_cpp` (`tiny`/`base` Q5_1) | Switch `STT_PROVIDER=whisper_cpp` or `http_whisper` |
-| 200 KB compressed-silence `.ogg` bomb (10 hours) | High | Mandatory pre-decode `ffprobe` duration cap (Tier-1 <= 600s, Tier-2 <= 1800s) returning `HTTP 413` | Immediate temp file `unlink`; `ffmpeg`/ASR never invoked |
+| Tier-1 (1C/1G) selecting `faster_whisper` (`large-v3`, upstream ~1.5+ GB `[Estimated — Unmeasured]`) → OOM | High | Proactively block oversized models via cgroup/RAM tier and advise `whisper_cpp` (`tiny`/`base` Q5_1) | Switch `STT_PROVIDER=whisper_cpp` or `http_whisper` |
+| Compressed-silence `.ogg` bomb (e.g., 200 KB → 10 hours `[Scenario Example]`) | High | Mandatory pre-decode `ffprobe` duration cap (Tier-1 <= 600s, Tier-2 <= 1800s `[Design Limit]`) returning `HTTP 413` | Immediate temp file `unlink`; `ffmpeg`/ASR never invoked |
 | Path traversal / symlink escape in `STT_MODEL_PATH` | High | `path.resolve` + `fs.realpathSync` allowlist directory + `.bin`/`.gguf`/`.onnx` extensions only | Fail-closed startup rejection (`stt_model_path_invalid`) |
 | Regression to existing `Web Bot` or `Live Voice` | Medium | `/api/bot/transcribe` is fully isolated from `/api/bot/chat` and `/api/bot/live-ws` | Leave `STT_PROVIDER` unset or set `gemini` to revert 100% cleanly |
 
@@ -168,3 +172,4 @@ flowchart LR
 2. **Deterministic Formats & Timestamps**: Same audio yields valid `json`, `txt`, and `srt` outputs; chunked long audio maintains monotonically increasing timestamps with zero leftover temp files.
 3. **Negative Security Tests**: SSRF `STT_API_BASE`, `..` traversal `STT_MODEL_PATH`, disguised non-audio MIME, oversized duration bomb, and `X-Transcribe-Provider: gemini` are all rejected cleanly.
 4. **Full CI & Bilingual Parity**: Node `lint`/`test:guard`/`test:unit`/`build`, Python `pytest`/`ruff`/`mypy`, CodeQL, and zero broken Markdown links all pass.
+5. **Measured Benchmark Backfill**: Upon implementation, replace every `[Estimated — Unmeasured]` figure with real **`[Measured]`** RSS and transcription latency numbers (including host specs and audio duration).

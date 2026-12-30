@@ -54,15 +54,15 @@ flowchart LR
 - **Context**: The early draft of Issue #22 referenced `.NET`'s `IOptionsMonitor` and Razor Pages, whereas the project's actual primary stack is Python + Node/React.
 - **Decision (Formally Approved)**: Do not introduce `.NET` / ASP.NET Core; instead, extend the existing Node/Express + React management console and `RuntimeConfigManager` to satisfy 100% of Issue #22's FR-01, FR-02, FR-03, and NFR-01/02/03 requirements.
 - **Rationale**:
-  - Avoids carrying an additional 80–150 MB of `.NET` CLR memory overhead on 1C/1G hosts.
+  - Avoids carrying an additional 80–150 MB of `.NET` CLR memory overhead on 1C/1G hosts **`[Experience estimate — unbenchmarked]`**.
   - Directly reuses `SecurityGate`, `BotGuard`, `express-rate-limit`, and the redacted UI that have already passed CodeQL / Codacy verification, avoiding re-implementing a second security layer.
   - Preserves a single / streamlined Docker Compose topology without increasing operational complexity.
 
 ### ADR-02: Dual-Mode `< 1 second` Zero-Downtime Hot Reload (Redis Pub/Sub Primary Bus + Shared Atomic JSON Fallback)
 - **Context**: `bot/config.py` currently reads environment variables only once at module import time; in `docker-compose.yml`, `web` and `telegram-bot` mount separate volumes, preventing configuration sharing.
 - **Decision**:
-  - **Tier-2 (with Redis)**: Express executes `SET tvb:runtime_config <json>` and `PUBLISH tvb:config_reload <version>`; the Python Bot runs a background async subscriber (with automatic exponential-backoff reconnection + periodic 10-second reconciliation to prevent missed messages), typically achieving **< 50 ms** latency.
-  - **Tier-1 (no-Redis single-host / single-container)**: Express and Python share the same `RUNTIME_CONFIG_PATH` (`runtime-config.json`, written atomically via temp file + `fsync` + `rename`, mode `0600`); Python runs a lightweight `500 ms` `stat().st_mtime_ns` polling loop to reload, achieving **< 600 ms** latency.
+  - **Tier-2 (with Redis)**: Express executes `SET tvb:runtime_config <json>` and `PUBLISH tvb:config_reload <version>`; the Python Bot runs a background async subscriber (with automatic exponential-backoff reconnection + periodic 10-second reconciliation to prevent missed messages), targeting **< 50 ms** latency **`[Experience estimate — unbenchmarked]`**.
+  - **Tier-1 (no-Redis single-host / single-container)**: Express and Python share the same `RUNTIME_CONFIG_PATH` (`runtime-config.json`, written atomically via temp file + `fsync` + `rename`, mode `0600`); Python runs a lightweight `500 ms` **`[Configured value]`** `stat().st_mtime_ns` polling loop to reload, targeting **< 600 ms** latency **`[Theoretical estimate: poll interval + file read]`**.
   - **Synchronized `docker-compose.yml` update**: Mount a shared `shared_config` volume on both `web` and `telegram-bot` so they can communicate even when Redis is disabled.
 - **Fail-Closed Protection**: If a hot reload encounters corrupted JSON or fails validation, the Python Bot retains its last-known-good configuration and never empties `ALLOWED_USER_IDS` or reverts to an open state.
 
@@ -131,9 +131,11 @@ flowchart LR
 
 ## 6. Failure Modes & 1C/1G Resource Budget
 
+> ⚠️ Memory figures in the table below are **`[Architectural estimate — unprofiled]`**; entry and concurrency caps are **`[Design Limit]`**.
+
 | Component | Estimated Extra Memory (1C/1G) | Failure Degradation Behavior |
 |---|---|---|
-| SQLite `conversations.sqlite3` (WAL) | ~2–4 MB (capped at 100 chats) | Automatically falls back to pure L1 memory on I/O error without interrupting replies |
-| `RuntimeConfigManager` (500ms `stat` / Redis Pub/Sub) | < 1 MB | Retains last-known-good configuration on disconnect or corrupt JSON (Fail-Closed) |
-| Bot Heartbeat + 50-entry Error Ring Buffer | < 100 KB | Displays "Telegram Bot Offline" when heartbeat is stale > 20s without affecting Web Bot |
-| Piper WAV → MP3 Transcoding | Reuses existing `FFMPEG_CONCURRENCY=1` + `-threads 1` | Falls back to Edge-TTS or text-only reply per `TTS_FALLBACK_PROVIDER` on Piper or transcoding failure |
+| SQLite `conversations.sqlite3` (WAL) | ~2–4 MB **`[Estimated]`** (capped at 100 chats **`[Design Limit]`**) | Automatically falls back to pure L1 memory on I/O error without interrupting replies |
+| `RuntimeConfigManager` (500ms `stat` / Redis Pub/Sub) | < 1 MB **`[Estimated]`** | Retains last-known-good configuration on disconnect or corrupt JSON (Fail-Closed) |
+| Bot Heartbeat + 50-entry Error Ring Buffer | < 100 KB **`[Estimated]`** | Displays "Telegram Bot Offline" when heartbeat is stale > 20s without affecting Web Bot |
+| Piper WAV → MP3 Transcoding | Reuses existing `FFMPEG_CONCURRENCY=1` + `-threads 1` **`[Configured value]`** | Falls back to Edge-TTS or text-only reply per `TTS_FALLBACK_PROVIDER` on Piper or transcoding failure |

@@ -40,9 +40,9 @@
 
 2. **可抽換非 LLM 語音辨識引擎抽象（`pluggable-stt-provider`）**
    - 透過環境變數 `STT_PROVIDER=auto|whisper_cpp|faster_whisper|http_whisper|gemini`（本功能限定使用非 LLM 後端）統一介面：
-     - **`whisper_cpp`（推薦 1C/1G 單機首選）**：呼叫本機原生 C++ `whisper-cli` + 量化 GGML 模型（`tiny`/`base`/`small`），支援 `-t 1` 單執行緒鎖定、零 PyTorch/CUDA 肥大依賴、記憶體佔用最低（`tiny` Q5_1 約 120 MB RSS）。
+     - **`whisper_cpp`（推薦 1C/1G 單機首選）**：呼叫本機原生 C++ `whisper-cli` + 量化 GGML 模型（`tiny`/`base`/`small`），支援 `-t 1` 單執行緒鎖定、零 PyTorch/CUDA 肥大依賴、記憶體佔用最低（`tiny` Q5_1 上游文獻約 120 MB RSS `[估算／待實測]`）。
      - **`faster_whisper`（推薦 >= 2 GB RAM / 桌機開箱即用）**：選用安裝的 Python CTranslate2 INT8 引擎（免 PyTorch），內建 Silero VAD 防靜音幻覺、繁中精度佳。
-     - **`http_whisper`（0 MB 本機推論記憶體）**：透過嚴格防 SSRF 驗證的 OpenAI 相容 `/v1/audio/transcriptions` 端點，可接自架 `whisper.cpp --server`、`faster-whisper-server` 或其他純 ASR 伺服器（非 LLM）。
+     - **`http_whisper`（本機無推論常駐記憶體 `[設計特性]`）**：透過嚴格防 SSRF 驗證的 OpenAI 相容 `/v1/audio/transcriptions` 端點，可接自架 `whisper.cpp --server`、`faster-whisper-server` 或其他純 ASR 伺服器（非 LLM）。
    - 新增零機密探測端點 `GET /api/bot/stt/probe`（比照既有 `GET /api/bot/tts/probe`），即時回報各非 LLM 引擎就緒狀態與缺少項目，絕不外洩任何金鑰或完整主機路徑。
    - 允許現有 Web 麥克風對話（`/api/bot/voice*`）選擇優先走非 LLM `STTProvider`（完全不需 `GEMINI_API_KEY`）。
 

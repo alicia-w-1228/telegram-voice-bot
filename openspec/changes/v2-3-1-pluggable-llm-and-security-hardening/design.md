@@ -56,7 +56,7 @@ flowchart LR
   3. 若僅有 `OPENAI_API_KEY`（無 `GEMINI_API_KEY`）→ 自動走 OpenAI。
 - **拒絕的替代方案**：
   - *引入 LangChain / Vercel AI SDK*：會大幅增加 `node_modules` 攻擊面與供應鏈審核成本；本專案僅需標準 `/chat/completions` JSON 請求，用 80 行原生 `fetch` 可達到零新增依賴與 100% 可測性。
-- **1C/1G 記憶體影響**：`~0 MB`（無新增 npm 套件、無常駐連線池）。
+- **1C/1G 記憶體影響**：`~0 MB` **`[架構估算，未經 profiler 實測]`**（新增 npm 套件數為 `0` **`[實測]`**，無常駐連線池）。
 
 ---
 
@@ -122,6 +122,6 @@ flowchart LR
 
 ## 5. 1C/1G 記憶體與資源影響評估
 
-- **新增執行期套件**：`0`（`server/llmProvider.ts` 全程使用 Node 22 內建 `fetch`、`URL` 與 `AbortController`）。
-- **常駐記憶體增幅**：`< 1 MB`（BotGuard 權杖速率視窗採固定上限清理機制，避免記憶體洩漏）。
-- **建置產物影響**：零前端 bundle 膨脹（所有 LLM 路由、SSRF 防護與 BotGuard 限流皆僅執行於伺服器端）。
+- **新增執行期套件**：`0` **`[實測]`**（`server/llmProvider.ts` 全程使用 Node 22 內建 `fetch`、`URL` 與 `AbortController`）。
+- **常駐記憶體增幅**：`< 1 MB` **`[架構估算，未經 profiler 實測]`**（BotGuard 權杖速率視窗採固定上限清理機制，避免記憶體洩漏）。
+- **建置產物影響**：`0 bytes` 前端 bundle 膨脹 **`[實測]`**（所有 LLM 路由、SSRF 防護與 BotGuard 限流皆僅執行於伺服器端）。
