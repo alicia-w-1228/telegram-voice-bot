@@ -84,19 +84,22 @@
    - 修 Bug／文件修正 → 升 Patch（例：`2.2.1`）
    - 新增功能 → 升 Minor（例：`2.3.0`）
    - 尚待實機試測 → 先發 Pre-release（例：`2.3.0-rc.1`）
-3. **透過 PR 更新版本、建置打包並推上 Git（發版前強制跨模型驗證閘門）**：
-   - 同步更新 `package.json`、`package-lock.json`、`CHANGELOG.md` 與 `docs/release/INSTALL-{LINUX,WINDOWS}.md` 中的版本號，完成本機全套測試與正式建置驗證（`npm run build`、`npm run test:unit`、`npm run test:guard`、`pytest`）。
-   - **正式打 Tag 發版前，必須先把準備發版的候選程式推送至 GitHub（`main` 或 `release/vX.Y.Z` 候選分支，絕不含 `.env` 或機密檔），並主動通知專案維護者（附上分支／Commit SHA 與驗證重點）**，讓維護者可以交由其他 AI 模型或獨立環境實際拉取運行、驗證程式可正常運作。
+3. **透過 PR 更新版本、建置打包並推上預發行驗證分支（發版前強制跨模型驗證閘門）**：
+   - 同步更新 `package.json`、`package-lock.json`、`CHANGELOG.md`、`CHANGELOG.zh-TW.md`、`VERSION_UPDATE.md`、`VERSION_UPDATE.en.md`、`telegram-voice-bot/VERSION_UPDATE.{md,en.md}` 與 `docs/release/INSTALL-{LINUX,WINDOWS}.{md,en.md}`，完成本機全套測試與正式建置驗證（`npm run build`、`npm run test:unit`、`npm run test:guard`、`pytest`）。
+   - **預發行封裝包與分支紀律（禁止 force-push）**：
+     - 兩個平台封裝包（Linux `.tar.gz` 與 Windows `.zip`）頂層皆須同時內附 **`INSTALL.md`（繁體中文）** 與 **`INSTALL.en.md`（English）**，並保證零 `.env` 或機密檔。
+     - 每次重新打包預發行測試檔時，**一律開立遞增的新分支（例如 `preview/v2.3.1-rc.6` → `preview/v2.3.1-rc.7`）並刪除被取代的舊分支，嚴禁對舊預發行分支執行 `git push -f`**，以保留清晰可追蹤的審核歷史。
+     - 主動通知專案維護者（附上 `main` Commit SHA、新預發行分支連結與 `SHA256SUMS.txt`），讓維護者交由其他 AI 模型或獨立環境實測運行。
    - **必須等維護者確認外部驗證無誤並明確同意放行後，才能進入步驟 4 推 Tag 正式發版。**
 4. **放行後再推 Tag**：
    - 測試版（自動標為 Pre-release）：
      ```bash
-     git tag -a v2.3.0-rc.1 -m "Pre-release v2.3.0-rc.1"
-     git push origin v2.3.0-rc.1
+     git tag -a v2.3.1-rc.1 -m "Pre-release v2.3.1-rc.1"
+     git push origin v2.3.1-rc.1
      ```
    - 正式穩定版（確認測試版與 4 道關卡皆無問題後）：
      ```bash
-     git tag -a v2.3.0 -m "Release v2.3.0"
-     git push origin v2.3.0
+     git tag -a v2.3.1 -m "Release v2.3.1"
+     git push origin v2.3.1
      ```
 5. **驗證發行頁**：等待 GitHub Actions `Release` 工作流程 4 道關卡全部通過後，前往 GitHub Releases 確認 `Pre-release`／`Latest` 標記正確，且兩個平台壓縮包、`SHA256SUMS.txt` 與兩份 SBOM 皆完整附上。

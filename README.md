@@ -239,10 +239,10 @@ See [`LOAD_TEST_REPORT.en.md`](LOAD_TEST_REPORT.en.md) ([繁體中文](LOAD_TEST
 - [Developer Guide](docs/DEVELOPER_GUIDE.en.md) ([繁體中文](docs/開發者說明.md))
 - [Local Run & Dev Setup Guide](README_LOCAL_RUN.en.md) ([繁體中文](README_LOCAL_RUN.md))
 - [Security Design & Trade-offs](docs/SECURITY_DESIGN_AND_TRADEOFFS.en.md) ([繁體中文](docs/安全設計與取捨.md))
-- [OpenSpec Change Specs & ADRs — v2.3.1 Pluggable Web LLM & Security Hardening](openspec/changes/v2-3-1-pluggable-llm-and-security-hardening/design.en.md) ([繁體中文](openspec/changes/v2-3-1-pluggable-llm-and-security-hardening/design.md)) · [v2.2 Issues #22/#25/#26](openspec/changes/align-issues-22-25-26/design.en.md) ([繁體中文](openspec/changes/align-issues-22-25-26/design.md))
+- [OpenSpec Registry & ADRs](openspec/README.md) ([繁體中文](openspec/README.zh-TW.md)) · [v2.3.1 Pluggable LLM & Security](openspec/changes/v2-3-1-pluggable-llm-and-security-hardening/design.en.md) · [Proposed: Non-LLM Audio Transcription](openspec/changes/non-llm-audio-transcription/proposal.en.md)
 - [Secure Development Guidelines](docs/SECURITY_DEVELOPMENT_GUIDELINES.en.md) ([繁體中文](docs/開發安全規範.md))
 - [Test Coverage Matrix](docs/TEST_COVERAGE_MATRIX.en.md) ([繁體中文](docs/測試覆蓋矩陣.md))
-- [Changelog](CHANGELOG.md) · [Contributing](.github/CONTRIBUTING.md) · [Security Policy](.github/SECURITY.md)
+- [Version Update Log (`VERSION_UPDATE`)](VERSION_UPDATE.en.md) ([繁體中文](VERSION_UPDATE.md)) · [Changelog](CHANGELOG.md) · [Contributing](.github/CONTRIBUTING.md) · [Security Policy](.github/SECURITY.md)
 
 ---
 
