@@ -1,5 +1,7 @@
 # Capability: pluggable-tts-provider
 
+> 🌐 **Language**: **English** | [繁體中文](./spec.zh-TW.md)
+
 > **Related Issue**: `#25` — `[feature]未來可預留 OpenAI TTS 或本機 Piper 的切換介面`
 
 ## Purpose

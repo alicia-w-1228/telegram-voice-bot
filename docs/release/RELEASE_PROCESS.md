@@ -1,5 +1,7 @@
 # Release Policy, Verification & Security Assurance Guide（發版規則與驗證說明）
 
+> 🌐 **語言**：[English](./RELEASE_PROCESS.en.md) | **繁體中文**
+
 > 本文件定義本專案的**正式發版紀律（發版頻率、語意化版本、Pre-release 測試版規則）**，以及每一版發行在發布前自動執行的完整檢查與實機測試流程，同時供**下載使用者**與**維護者**依循。
 
 ---

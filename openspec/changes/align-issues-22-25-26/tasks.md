@@ -1,5 +1,7 @@
 # Tasks: Align Open Issues #22, #25, and #26
 
+> 🌐 **語言**：[English](./tasks.en.md) | **繁體中文**
+
 > **Change ID**: `align-issues-22-25-26`  
 > **Workflow**: OpenSpec `spec-driven`（需先確認 `proposal.md`、`specs/*/spec.md`、`design.md` 後再進入實作 `apply` 階段）
 

@@ -1,5 +1,7 @@
 # Capability: persistent-conversation-memory
 
+> 🌐 **Language**: **English** | [繁體中文](./spec.zh-TW.md)
+
 > **Related Issue**: `#26` — `[feature]無對話記憶（Stateless）限制`
 
 ## Purpose

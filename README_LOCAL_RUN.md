@@ -1,5 +1,7 @@
 # Web Voice Bot — Windows 11 / Linux 雙平台完整專案
 
+> 🌐 **語言**：[English](./README_LOCAL_RUN.en.md) | **繁體中文**
+
 本專案整合 React + Express 前端與強化版 Python `telegram-voice-bot` 核心，**同一套程式碼同時支援 Windows 11 與 Linux**，且已移除所有個人信箱與本地 Firebase 金鑰設定，可直接推上 GitHub（`.github/workflows/ci.yml` 路徑已同步修正）。
 
 ---

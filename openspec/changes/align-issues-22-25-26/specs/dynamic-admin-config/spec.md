@@ -1,5 +1,7 @@
 # Capability: dynamic-admin-config
 
+> 🌐 **Language**: **English** | [繁體中文](./spec.zh-TW.md)
+
 > **Related Issue**: `#22` — `[Feature] Implement a Lightweight ASP.NET Core Admin Dashboard for Dynamic Configuration`
 
 ## Purpose

@@ -1,5 +1,7 @@
 # Telegram & Web AI Voice Bot — Linux 安裝與安全啟動指南
 
+> 🌐 **語言**：[English](./INSTALL-LINUX.en.md) | **繁體中文**
+
 > **繁體中文** · [English Quick Steps](#english-quick-steps)  
 > 本文件隨 **Linux 發行封裝包** 一起提供（解壓後即為頂層 `INSTALL.md`），每一個步驟皆與實際啟動腳本 `./start-linux.sh` 及自動發行實測流程完全一致。
 

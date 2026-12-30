@@ -1,5 +1,7 @@
 # 系統壓力測試與瓶頸分析報告（Load Test Report）
 
+> 🌐 **語言**：[English](./LOAD_TEST_REPORT.en.md) | **繁體中文**
+
 > **2026-12-29 現況更新註記**：本報告保留原始 Locust 2.47.0 壓測基準數據；報告中所揭露的兩項主要瓶頸——`GET /ready` 無快取子行程風暴與 `ffmpeg` 全程重編碼——均已於後續版本修正落地（`/ready` 已改為 10s 正向 / 2s 負向 single-flight 快取，`bot/worker.py` 已改為 `-c copy` 無損串流合併並保留重編碼回退）。
 
 本報告使用 **Locust 2.47.0** 對 `telegram-voice-bot` 核心管線（真實 `WorkerPool`、真實 `ffmpeg` 音訊拼接、真實 `redis_client` 配額檢查與 Prometheus 指標採集）以及 **Express Web Voice Bot** 實機 HTTP 端點執行多場景壓測，精準量化純文字、純語音、混合負載下的吞吐量、延遲分佈、佇列深度演變與瓶頸來源。

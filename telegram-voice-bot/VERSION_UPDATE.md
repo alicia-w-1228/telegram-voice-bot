@@ -1,5 +1,7 @@
 # Version Update Log
 
+> 🌐 **語言**：[English](./VERSION_UPDATE.en.md) | **繁體中文**
+
 | 日期 | 修改內容名稱 | 修改內容大綱 | 修改者 | 註記 |
 |---|---|---|---|---|
 | 2026-12-29 | v2.2.0 CodeQL Remediation, Privacy Masking & Visual Guide | 全面修復 CodeQL 警報（參數竄改型別防禦 `voiceInputGuard.ts`、`express-rate-limit`、嚴格 GitHub 網域驗證）；前端與 Compliance 預設遮罩 `ALLOWED_USER_IDS`、`uid` 與 Redis 端點；補齊 Telegram Bot Token 與 Redis 密碼遮罩；新增 Web BotGuard 與 Observability 單元測試與圖解操作手冊 `docs/USER_GUIDE_VISUAL.md`；Redis 改採唯讀 `PING` 健康檢查與伺服器 `TIME` 租約；Observability HTTP server 防 Slowloris 與 `httpx` 自適應連線池。 | agent | Python 394 passed (89% cov) + Node 127 passed；Linux/Windows 實機驗證發版 |

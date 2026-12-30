@@ -186,12 +186,14 @@ jobs:
           cp -r dist "$LINUX_DIR/dist"
           cp -r dist "$WIN_DIR/dist"
 
-          # Platform-specific top-level INSTALL.md & launcher hygiene
+          # Platform-specific top-level INSTALL.md (zh-TW) + INSTALL.en.md (English) & launcher hygiene
           cp docs/release/INSTALL-LINUX.md "$LINUX_DIR/INSTALL.md"
+          cp docs/release/INSTALL-LINUX.en.md "$LINUX_DIR/INSTALL.en.md"
           rm -f "$LINUX_DIR/start-win11.ps1" "$LINUX_DIR/Start-Windows.bat"
           chmod +x "$LINUX_DIR/start-linux.sh" "$LINUX_DIR/telegram-voice-bot/start.sh"
 
           cp docs/release/INSTALL-WINDOWS.md "$WIN_DIR/INSTALL.md"
+          cp docs/release/INSTALL-WINDOWS.en.md "$WIN_DIR/INSTALL.en.md"
           rm -f "$WIN_DIR/start-linux.sh"
 
           # Package Linux (.tar.gz) and Windows (.zip)

@@ -6,7 +6,7 @@
 
 **Production-hardened, resource-adaptive AI voice assistant for Telegram and Browser — runs smoothly on a 1 vCPU / 1 GB RAM VPS and auto-scales up to a 16-bot high-concurrency fleet.**
 
-[English](README.md) · [繁體中文完整說明](README.zh-TW.md) · [Telegram Bot Docs](telegram-voice-bot/README.md) · [Security Checklist](docs/SECURITY_CHECKLIST.md) · [Security Design](docs/安全設計與取捨.md)
+[English](README.md) · [繁體中文完整說明](README.zh-TW.md) · [Telegram Bot Docs](telegram-voice-bot/README.md) · [Security Checklist](docs/SECURITY_CHECKLIST.md) · [Security Design](docs/SECURITY_DESIGN_AND_TRADEOFFS.en.md)
 
 [![CI](https://github.com/alicia-w-1228/telegram-voice-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/alicia-w-1228/telegram-voice-bot/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/alicia-w-1228/telegram-voice-bot?style=flat&color=10b981)](https://github.com/alicia-w-1228/telegram-voice-bot/releases)
@@ -88,8 +88,8 @@ flowchart LR
 
 Download the verified release archive for your OS from [**GitHub Releases**](https://github.com/alicia-w-1228/telegram-voice-bot/releases/latest) (each package includes pre-built `dist/`, `INSTALL.md`, `docs/USER_GUIDE_VISUAL.md`, `SHA256SUMS.txt`, and CycloneDX SBOMs):
 
-- **Windows 11 / 10**: Download `telegram-voice-bot-v2.2.0-windows.zip` + `SHA256SUMS.txt` → verify `Get-FileHash .\telegram-voice-bot-v2.2.0-windows.zip -Algorithm SHA256` → extract → double-click **`Start-Windows.bat`** (or run `powershell -NoProfile -ExecutionPolicy Bypass -File .\start-win11.ps1`). Full guide: [`docs/release/INSTALL-WINDOWS.md`](docs/release/INSTALL-WINDOWS.md).
-- **Linux / macOS**: Download `telegram-voice-bot-v2.2.0-linux.tar.gz` + `SHA256SUMS.txt` → verify `sha256sum -c SHA256SUMS.txt --ignore-missing` → extract → run `chmod +x ./start-linux.sh && ./start-linux.sh`. Full guide: [`docs/release/INSTALL-LINUX.md`](docs/release/INSTALL-LINUX.md).
+- **Windows 11 / 10**: Download `telegram-voice-bot-v2.2.0-windows.zip` + `SHA256SUMS.txt` → verify `Get-FileHash .\telegram-voice-bot-v2.2.0-windows.zip -Algorithm SHA256` → extract → double-click **`Start-Windows.bat`** (or run `powershell -NoProfile -ExecutionPolicy Bypass -File .\start-win11.ps1`). Full guide: [`docs/release/INSTALL-WINDOWS.en.md`](docs/release/INSTALL-WINDOWS.en.md).
+- **Linux / macOS**: Download `telegram-voice-bot-v2.2.0-linux.tar.gz` + `SHA256SUMS.txt` → verify `sha256sum -c SHA256SUMS.txt --ignore-missing` → extract → run `chmod +x ./start-linux.sh && ./start-linux.sh`. Full guide: [`docs/release/INSTALL-LINUX.en.md`](docs/release/INSTALL-LINUX.en.md).
 
 ### Option 2: Docker Compose (Zero Local Runtime Setup)
 
@@ -186,7 +186,7 @@ Automatically detects host RAM and container cgroup limits to choose the safest 
 - **Backend-Enforced Fail-Closed Security Gate (`server/securityGate.ts`) & OWASP Hardening (`server/owaspHeaders.ts`)**: Refuses startup (`exit 1`) on POSIX `.env != 0600`, Git-tracked `.env`, remote/proxied hosts without a 32+ char high-entropy `WEB_API_TOKEN`, or guessable `ALLOWED_USER_IDS=123456`; enforces strict CSP/HSTS headers, bounded LLM output tokens, and zero-secret config allowlists (`server/runtimeConfigValidation.ts`).
 - **BotGuard, Multi-Layer Rate Limiting & Live WebSocket Auth**: Standard `express-rate-limit` across all non-liveness routes plus dedicated `/api/bot/challenge*` throttling (`12 req/min`) and per-token usage rate limits (`60 req/min`, `20 mutating/min`), AES-256-GCM IP/UA-bound 5-minute non-privileged tokens (no challenge token bypasses behavioral scoring), SHA-256 Proof-of-Work challenges, hidden form-field honeypot traps, and **30-second single-use IP-bound tickets** (`POST /api/bot/live-ticket` + `Sec-WebSocket-Protocol` + same-origin check) keeping `GEMINI_API_KEY` strictly server-side. *(Note: BotGuard is lightweight anti-scraper friction, **not** authentication — public internet deployments must enforce `WEB_API_TOKEN` and add an edge service such as **Cloudflare Turnstile / WAF**.)*
 - **Default UI Privacy Masking & Zero-Secret Logging**: Masks `ALLOWED_USER_IDS`, chat `ID` input, chat `uid=***` badges, and Redis endpoints (`local-redis` / `remote-redis (masked)`) by default; structured JSON logger & Telegram Bot error ring buffer redact credentials before persistence.
-- **Operator Baseline & Compliance**: Review the [Pre-Deployment Security & Operations Checklist](docs/SECURITY_CHECKLIST.md), [OWASP Web & LLM Security Compliance Matrix](docs/OWASP_SECURITY_COMPLIANCE.md), and [Project TODO & Roadmap](docs/TODO.md).
+- **Operator Baseline & Compliance**: Review the [Pre-Deployment Security & Operations Checklist](docs/SECURITY_CHECKLIST.md), [OWASP Web & LLM Security Compliance Matrix](docs/OWASP_SECURITY_COMPLIANCE.en.md), and [Project TODO & Roadmap](docs/TODO.en.md).
 
 ### Built-In Observability & Compliance
 - **Endpoints**: `/health` (liveness), `/ready` (cached single-flight readiness), `/metrics` (Prometheus v0.0.4 exposition format including `conversation_persistence_errors_total` and `tts_fallback_total`), `/api/bot/runtime-status` (live Telegram Bot heartbeat & redacted errors), plus live UI telemetry charts.
@@ -214,21 +214,22 @@ mypy bot/ main.py --ignore-missing-imports
 pytest -v --cov=.
 ```
 
-See [`LOAD_TEST_REPORT.md`](LOAD_TEST_REPORT.md) for benchmark methodology and latency/throughput results.
+See [`LOAD_TEST_REPORT.en.md`](LOAD_TEST_REPORT.en.md) ([繁體中文](LOAD_TEST_REPORT.md)) for benchmark methodology and latency/throughput results.
 
 ---
 
 ## Documentation
 
-- [Visual Step-by-Step User Guide (圖解操作手冊・看圖就會用)](docs/USER_GUIDE_VISUAL.md)
-- [Release Install Guides — Linux](docs/release/INSTALL-LINUX.md) · [Windows 11](docs/release/INSTALL-WINDOWS.md) · [Release Verification & Assurance](docs/release/RELEASE_PROCESS.md)
-- [Pre-Deployment Security & Operations Checklist (部署前安全自我檢查清單)](docs/SECURITY_CHECKLIST.md)
+- [Visual Step-by-Step User Guide](docs/USER_GUIDE_VISUAL.en.md) ([繁體中文](docs/USER_GUIDE_VISUAL.md))
+- [Release Install Guides — Linux](docs/release/INSTALL-LINUX.en.md) · [Windows 11](docs/release/INSTALL-WINDOWS.en.md) · [Release Verification & Assurance](docs/release/RELEASE_PROCESS.en.md)
+- [Pre-Deployment Security & Operations Checklist](docs/SECURITY_CHECKLIST.md) ([繁體中文](docs/SECURITY_CHECKLIST.zh-TW.md))
 - [繁體中文完整使用手冊（新手友好）](README.zh-TW.md)
-- [Telegram Bot Technical Guide](telegram-voice-bot/README.md)
-- [Developer Guide (開發者說明)](docs/開發者說明.md)
-- [Security Design & Trade-offs (安全設計與取捨)](docs/安全設計與取捨.md)
-- [Secure Development Guidelines (開發安全規範)](docs/開發安全規範.md)
-- [Test Coverage Matrix (測試覆蓋矩陣)](docs/測試覆蓋矩陣.md)
+- [Telegram Bot Technical Guide](telegram-voice-bot/README.md) ([繁體中文](telegram-voice-bot/README.zh-TW.md))
+- [Developer Guide](docs/DEVELOPER_GUIDE.en.md) ([繁體中文](docs/開發者說明.md))
+- [Local Run & Dev Setup Guide](README_LOCAL_RUN.en.md) ([繁體中文](README_LOCAL_RUN.md))
+- [Security Design & Trade-offs](docs/SECURITY_DESIGN_AND_TRADEOFFS.en.md) ([繁體中文](docs/安全設計與取捨.md))
+- [Secure Development Guidelines](docs/SECURITY_DEVELOPMENT_GUIDELINES.en.md) ([繁體中文](docs/開發安全規範.md))
+- [Test Coverage Matrix](docs/TEST_COVERAGE_MATRIX.en.md) ([繁體中文](docs/測試覆蓋矩陣.md))
 - [Changelog](CHANGELOG.md) · [Contributing](.github/CONTRIBUTING.md) · [Security Policy](.github/SECURITY.md)
 
 ---

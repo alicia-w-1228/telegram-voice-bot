@@ -1,5 +1,7 @@
 # Proposal: Align Open Issues #22, #25, and #26 into Production Architecture
 
+> 🌐 **語言**：[English](./proposal.en.md) | **繁體中文**
+
 > **Change ID**: `align-issues-22-25-26`  
 > **Created**: `2026-12-29`  
 > **Baseline Commit**: `main @ 8ef8e71` (`v2.2.0` + PR #103 doc sync + PR #104 Email/ZIP removal)  

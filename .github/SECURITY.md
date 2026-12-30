@@ -1,5 +1,7 @@
 # Security Policy
 
+> 🌐 **Language**: **English** | [繁體中文](./SECURITY.zh-TW.md)
+
 ## Supported Versions
 
 Only the latest release receives security patches.
