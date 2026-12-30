@@ -4,9 +4,32 @@
  */
 
 import type express from 'express';
-import { CHALLENGE_THRESHOLD, BLOCK_THRESHOLD, QUARANTINE_BASE_SEC, BURST_WINDOW_MS, BURST_MAX_HITS, DUPLICATE_WINDOW_MS, DUPLICATE_MAX_HITS, isBotGuardEnabled, getConfiguredBotGuardSecret } from './config.js';
+import {
+  CHALLENGE_THRESHOLD,
+  BLOCK_THRESHOLD,
+  QUARANTINE_BASE_SEC,
+  BURST_WINDOW_MS,
+  BURST_MAX_HITS,
+  DUPLICATE_WINDOW_MS,
+  DUPLICATE_MAX_HITS,
+  TOKEN_RATE_WINDOW_MS,
+  TOKEN_MAX_REQUESTS_PER_WINDOW,
+  TOKEN_MAX_MUTATING_PER_WINDOW,
+  isBotGuardEnabled,
+  getConfiguredBotGuardSecret,
+} from './config.js';
 import type { BotGuardTokenScope, WebBotVerdict } from './types.js';
-import { counters, constantTimeHashEquals, maskClientIp, isAutomatedUserAgent, recordEvent, getOrCreateIpState, hashPayloadFingerprint } from './state.js';
+import {
+  counters,
+  constantTimeHashEquals,
+  maskClientIp,
+  isAutomatedUserAgent,
+  recordEvent,
+  getOrCreateIpState,
+  getOrCreateTokenUsage,
+  hashTokenKey,
+  hashPayloadFingerprint,
+} from './state.js';
 import { verifyBotGuardToken, verifyBotGuardSecretHeader, extractPresentedToken } from './tokens.js';
 import { issueHumanChallenge } from './challenge.js';
 
@@ -167,34 +190,57 @@ export function evaluateWebBotRequest(
       };
     }
     tokenScope = tokenResult.scope ?? 'browser';
-  }
 
-  // 6. Human-verified token bypass (still protected against extreme flooding)
-  if (tokenScope === 'human') {
-    if (isMutating && state.timestamps.length >= BURST_MAX_HITS * 3) {
-      state.strikes += 1;
-      const quarantineSec = Math.min(QUARANTINE_BASE_SEC * state.strikes, 3600);
-      state.quarantineUntil = now + quarantineSec * 1000;
+    // 6. Per-token usage rate limit (applies to ALL challenge-issued tokens, read & mutating)
+    const usage = getOrCreateTokenUsage(hashTokenKey(presentedToken), now);
+    usage.timestamps = usage.timestamps.filter((ts) => now - ts <= TOKEN_RATE_WINDOW_MS);
+    usage.mutatingTimestamps = usage.mutatingTimestamps.filter(
+      (ts) => now - ts <= TOKEN_RATE_WINDOW_MS
+    );
+
+    const totalExceeded = usage.timestamps.length >= TOKEN_MAX_REQUESTS_PER_WINDOW;
+    const mutatingExceeded =
+      isMutating && usage.mutatingTimestamps.length >= TOKEN_MAX_MUTATING_PER_WINDOW;
+
+    if (totalExceeded || mutatingExceeded) {
+      const oldest = totalExceeded
+        ? (usage.timestamps[0] ?? now)
+        : (usage.mutatingTimestamps[0] ?? now);
+      const retryAfterSec = Math.max(
+        1,
+        Math.ceil((oldest + TOKEN_RATE_WINDOW_MS - now) / 1000)
+      );
       counters.blockedTotal += 1;
+      const limitReasons = totalExceeded
+        ? ['token_rate_limit_exceeded']
+        : ['token_mutating_rate_limit_exceeded'];
       recordEvent({
         timestamp: new Date(now).toISOString(),
         action: 'block',
         maskedIp: maskClientIp(ip),
         path: reqPath,
-        riskScore: 100,
-        reasons: ['extreme_burst_flood'],
+        riskScore: 85,
+        reasons: limitReasons,
       });
       return {
         allowed: false,
         action: 'block',
-        riskScore: 100,
-        reasons: ['extreme_burst_flood'],
-        retryAfterSec: quarantineSec,
-        message: `請求頻率異常過高，系統已暫時限制存取 ${quarantineSec} 秒。`,
+        rateLimited: true,
+        riskScore: 85,
+        reasons: limitReasons,
+        retryAfterSec,
+        message: `此 BotGuard 權杖使用頻率超過上限，請於 ${retryAfterSec} 秒後再試（429 Too Many Requests）。`,
       };
     }
-    return { allowed: true, action: 'allow', riskScore: 0, reasons: ['human_token_verified'] };
+
+    usage.timestamps.push(now);
+    if (isMutating) {
+      usage.mutatingTimestamps.push(now);
+    }
   }
+
+  // Note (Issue #146): No challenge-issued token (including legacy `human` scope) bypasses
+  // behavioral risk scoring below; all tokens are continuously evaluated on every request.
 
   // 7. Strict middleware enforcement: missing BOT_GUARD_SECRET-signed token -> 403 Forbidden
   if (options.requireToken && !tokenScope) {

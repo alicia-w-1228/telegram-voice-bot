@@ -21,6 +21,7 @@ export interface WebBotVerdict {
   allowed: boolean;
   action: 'allow' | 'challenge' | 'block';
   challengeMode?: ChallengeMode;
+  rateLimited?: boolean;
   riskScore: number;
   reasons: string[];
   message?: string;
@@ -39,9 +40,16 @@ export interface BotGuardEvent {
 
 export interface IpBehaviorState {
   timestamps: number[];
+  challengeTimestamps: number[];
   payloadHashes: Array<{ ts: number; hash: string }>;
   strikes: number;
   quarantineUntil: number;
+  lastSeen: number;
+}
+
+export interface TokenUsageState {
+  timestamps: number[];
+  mutatingTimestamps: number[];
   lastSeen: number;
 }
 

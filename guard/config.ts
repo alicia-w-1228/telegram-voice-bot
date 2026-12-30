@@ -7,6 +7,8 @@ import crypto from 'crypto';
 
 export const MAX_TRACKED_IPS = 2000;
 
+export const MAX_TRACKED_TOKENS = 2000;
+
 export const MAX_ACTIVE_CHALLENGES = 2000;
 
 export const MAX_RECENT_EVENTS = 25;
@@ -19,9 +21,19 @@ export const QUARANTINE_BASE_SEC = 180;
 
 export const CHALLENGE_TTL_MS = 120_000;
 
-export const HUMAN_TOKEN_TTL_MS = 15 * 60 * 1000; // 15 minutes (short-lived)
+export const HUMAN_TOKEN_TTL_MS = 5 * 60 * 1000; // 5 minutes (aligned with browser scope; no privileged bypass)
 
 export const BROWSER_TOKEN_TTL_MS = 5 * 60 * 1000; // 5 minutes (short-lived)
+
+export const CHALLENGE_RATE_WINDOW_MS = 60_000;
+
+export const CHALLENGE_MAX_REQUESTS_PER_WINDOW = 12;
+
+export const TOKEN_RATE_WINDOW_MS = 60_000;
+
+export const TOKEN_MAX_REQUESTS_PER_WINDOW = 60;
+
+export const TOKEN_MAX_MUTATING_PER_WINDOW = 20;
 
 export const BURST_WINDOW_MS = 15_000;
 

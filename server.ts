@@ -33,6 +33,7 @@ import {
   wrapUntrustedUserMessage,
 } from './promptGuard.js';
 import {
+  checkChallengeRateLimit,
   createBotGuardMiddleware,
   evaluateWebBotRequest,
   getBotGuardStats,
@@ -3230,7 +3231,23 @@ async function createServer() {
     }
   });
 
-  app.get('/api/bot/challenge', (req, res) => {
+  // Dedicated per-IP rate limiter on BotGuard challenge endpoints (Issue #146)
+  const challengeRateLimiter = rateLimit({
+    windowMs: 60_000,
+    limit: Math.max(6, Number(process.env.BOT_CHALLENGE_RATE_LIMIT_PER_MIN || 12)),
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    keyGenerator: (req) => getClientIp(req),
+    validate: false,
+    message: {
+      ok: false,
+      rateLimited: true,
+      botGuardRejected: true,
+      error: '挑戰端點請求過於頻繁，請稍後再試（429 Too Many Requests）。',
+    },
+  });
+
+  app.get('/api/bot/challenge', challengeRateLimiter, (req, res) => {
     const ip = getClientIp(req);
     const hpHeader = typeof req.headers['x-honeypot'] === 'string' ? req.headers['x-honeypot'].trim() : '';
     if (hpHeader) {
@@ -3245,6 +3262,21 @@ async function createServer() {
       });
       return;
     }
+    const challengeRate = checkChallengeRateLimit(ip);
+    if (!challengeRate.allowed) {
+      const retryAfterSec = challengeRate.retryAfterSec ?? 60;
+      serverMetrics.botGuardBlockedTotal.inc();
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({
+        ok: false,
+        rateLimited: true,
+        botGuardRejected: true,
+        retryAfterSec,
+        error: `驗證題目索取過於頻繁，請於 ${retryAfterSec} 秒後再試（429 Too Many Requests）。`,
+      });
+      return;
+    }
     const challenge = issueHumanChallenge(ip);
     const automatedUa = isAutomatedUserAgent(req.headers['user-agent']);
     res.setHeader('Cache-Control', 'no-store');
@@ -3255,7 +3287,7 @@ async function createServer() {
       tokenHeader: 'X-Bot-Guard-Token',
       tokenEncryption: 'aes-256-gcm',
       browserTokenTtlSec: 300,
-      humanTokenTtlSec: 900,
+      humanTokenTtlSec: 300,
     });
   });
 
@@ -3286,6 +3318,21 @@ async function createServer() {
       body.powSolution !== undefined ||
       body.mode !== undefined;
     if (!hasProofFields && trimTrailingSlashes(req.path) === '/api/bot/challenge') {
+      const challengeRate = checkChallengeRateLimit(ip);
+      if (!challengeRate.allowed) {
+        const retryAfterSec = challengeRate.retryAfterSec ?? 60;
+        serverMetrics.botGuardBlockedTotal.inc();
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Retry-After', String(retryAfterSec));
+        res.status(429).json({
+          ok: false,
+          rateLimited: true,
+          botGuardRejected: true,
+          retryAfterSec,
+          error: `驗證題目索取過於頻繁，請於 ${retryAfterSec} 秒後再試（429 Too Many Requests）。`,
+        });
+        return;
+      }
       const challenge = issueHumanChallenge(ip);
       const automatedUa = isAutomatedUserAgent(req.headers['user-agent']);
       res.setHeader('Cache-Control', 'no-store');
@@ -3311,8 +3358,13 @@ async function createServer() {
       if (result.remainingAttempts === 0 || result.forbidden) {
         serverMetrics.botGuardBlockedTotal.inc();
       }
-      res.status(403).json({
+      if (result.rateLimited) {
+        res.setHeader('Retry-After', String(result.retryAfterSec ?? 60));
+      }
+      res.status(result.rateLimited ? 429 : 403).json({
         ok: false,
+        rateLimited: Boolean(result.rateLimited),
+        retryAfterSec: result.retryAfterSec,
         botGuardRejected: true,
         error: result.error || '驗證失敗，請求已拒絕（403 Forbidden）。',
         remainingAttempts: result.remainingAttempts,
@@ -3327,14 +3379,14 @@ async function createServer() {
       tokenHeader: 'X-Bot-Guard-Token',
       encrypted: true,
       algorithm: result.algorithm ?? 'aes-256-gcm',
-      scope: result.scope ?? 'human',
+      scope: result.scope ?? 'browser',
       expiresAt: result.expiresAt,
       expiresInSec: result.expiresInSec,
     });
   };
 
-  app.post('/api/bot/challenge', handleBotChallengeSubmit);
-  app.post('/api/bot/challenge/verify', handleBotChallengeSubmit);
+  app.post('/api/bot/challenge', challengeRateLimiter, handleBotChallengeSubmit);
+  app.post('/api/bot/challenge/verify', challengeRateLimiter, handleBotChallengeSubmit);
 
   app.get('/api/bot/bots', async (_req, res) => {
     try {
