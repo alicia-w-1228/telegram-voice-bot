@@ -77,6 +77,10 @@ import {
   STT_SYSTEM_INSTRUCTION,
 } from './server/systemInstructions.ts';
 import {
+  callOpenAiCompatibleChat,
+  inspectWebLlmConfig,
+} from './server/llmProvider.ts';
+import {
   probeTtsProviders,
 } from './server/ttsConfigGuard.ts';
 import {
@@ -576,19 +580,49 @@ async function generateBotReply(
   userText: string,
   history: Array<{ role: string; content: string }>
 ): Promise<{ reply: string; llmMs: number; modelUsed: string }> {
-  const ai = getGeminiClient();
   const t0 = Date.now();
+  const llm = inspectWebLlmConfig();
+  const preparedHistory = prepareHistoryForModel(history);
+  const wrappedUser = wrapUntrustedUserMessage(screenUserText(userText));
+  const chatMaxOutputTokens = resolveGeminiMaxOutputTokens();
+
+  if (llm.provider === 'openai') {
+    if (llm.state !== 'ready' || !llm.apiBase || !llm.model) {
+      throw new Error(llm.hint);
+    }
+    const apiKey = (process.env.LLM_API_KEY ?? process.env.OPENAI_API_KEY ?? '').trim();
+    const { reply: rawReply, modelUsed } = await callOpenAiCompatibleChat({
+      apiBase: llm.apiBase,
+      apiKey,
+      model: llm.model,
+      systemInstruction: BOT_SYSTEM_INSTRUCTION,
+      history: preparedHistory,
+      wrappedUserMessage: wrappedUser,
+      maxOutputTokens: chatMaxOutputTokens,
+    });
+    const reply = sanitizeBotOutput(rawReply);
+    if (!reply) {
+      throw new Error('Model returned an empty reply.');
+    }
+    return {
+      reply,
+      llmMs: Date.now() - t0,
+      modelUsed,
+    };
+  }
+
+  const ai = getGeminiClient();
 
   const contents = [
     // Drops non-user/assistant roles and injection-screens user turns (see promptGuard.ts).
-    ...prepareHistoryForModel(history).map((turn) => ({
+    ...preparedHistory.map((turn) => ({
       role: turn.role,
       parts: [{ text: turn.text }],
     })),
     {
       role: 'user',
       // Screened here as well (callers already block earlier) so enforcement does not depend on call order.
-      parts: [{ text: wrapUntrustedUserMessage(screenUserText(userText)) }],
+      parts: [{ text: wrappedUser }],
     },
   ];
 
@@ -606,7 +640,6 @@ async function generateBotReply(
     },
   ];
 
-  const chatMaxOutputTokens = resolveGeminiMaxOutputTokens();
   let lastErr: unknown;
   for (const attempt of attempts) {
     if (attempt.delayMs > 0) {
@@ -658,6 +691,12 @@ async function transcribeVoiceAudio(
   audioMimeType: 'audio/mpeg' | 'audio/wav' = 'audio/mpeg',
   durationSec: number | null = null
 ): Promise<{ transcript: string; sttMs: number }> {
+  const geminiCheck = inspectGeminiKeyConfig();
+  if (geminiCheck.state !== 'ready') {
+    throw new Error(
+      'Web 錄音轉文字（STT）目前使用 Gemini 音訊轉錄，需設定 GEMINI_API_KEY；若未設定 Google 金鑰，仍可使用文字對話（OpenAI 相容／地端 Ollama）＋免費 Edge-TTS 語音回覆。'
+    );
+  }
   const ai = getGeminiClient();
   const t0 = Date.now();
 
@@ -1655,16 +1694,19 @@ async function createServer() {
   }
 
   app.get('/ready', async (_req, res) => {
-    const keyCheck = inspectGeminiKeyConfig();
+    const llmCheck = inspectWebLlmConfig();
     const bridge = await getCachedBridgeReadiness();
-    const ready = bridge.pythonOk && keyCheck.state === 'ready';
+    const ready = bridge.pythonOk && llmCheck.state === 'ready';
     res.status(ready ? 200 : 503).json({
       status: ready ? 'ready' : 'not_ready',
       service: 'web-voice-bot',
       checks: {
         python_bridge: bridge.pythonOk,
         ffmpeg: bridge.ffmpegOk,
-        gemini_api_key_state: keyCheck.state,
+        llm_provider: llmCheck.provider,
+        llm_state: llmCheck.state,
+        live_voice_available: llmCheck.liveVoiceAvailable,
+        gemini_api_key_state: llmCheck.state,
         queue_depth: serverMetrics.queueDepth.get(),
         ffmpeg_queue_length: serverMetrics.ffmpegQueueLength.get(),
         cache_age_ms: Math.max(0, Date.now() - bridge.checkedAtMs),
@@ -2000,7 +2042,7 @@ async function createServer() {
       getCachedBridgeReadiness(),
     ]);
 
-    const keyCheck = inspectGeminiKeyConfig();
+    const llmCheck = inspectWebLlmConfig();
     const prometheusRaw = pythonMetrics ? pythonMetrics.raw : serverMetrics.renderPrometheus();
     const source = pythonMetrics ? 'python-bot' : 'web-express';
     const scrapeEndpoint = pythonMetrics ? pythonMetrics.endpoint : '/metrics';
@@ -2091,7 +2133,9 @@ async function createServer() {
         totalMemMb,
         pythonBridgeReady: bridge.pythonOk,
         ffmpegAvailable: bridge.ffmpegOk,
-        geminiKeyState: keyCheck.state,
+        geminiKeyState: llmCheck.state,
+        llmProvider: llmCheck.provider,
+        liveVoiceAvailable: llmCheck.liveVoiceAvailable,
         readyCacheAgeMs: Math.max(0, Date.now() - bridge.checkedAtMs),
       },
       deploymentProfile: detectServerDeploymentProfile(),
@@ -2358,7 +2402,6 @@ async function createServer() {
             probeRedisHealth(true),
           ]);
 
-        const keyCheck = inspectGeminiKeyConfig();
         const checks: HealthCheckItem[] = [];
 
         // 1. Python redis module check
@@ -2586,20 +2629,21 @@ async function createServer() {
           });
         }
 
-        // 5. Gemini API Key readiness
+        // 5. Web LLM credential readiness (supports OpenAI-compatible / local Ollama / Google Gemini)
+        const llmCheck = inspectWebLlmConfig();
         checks.push({
           id: 'gemini_api_key',
-          name: 'Gemini API 金鑰設定',
+          name: llmCheck.provider === 'openai' ? 'Web LLM 連線設定（OpenAI 相容／Ollama）' : 'Web LLM 金鑰設定（Gemini）',
           category: 'AI 服務憑證',
-          status: keyCheck.state === 'ready' ? 'ok' : 'warning',
-          version: keyCheck.state === 'ready' ? '已設定' : keyCheck.state,
-          detail: keyCheck.hint,
+          status: llmCheck.state === 'ready' ? 'ok' : 'warning',
+          version: llmCheck.state === 'ready' ? `${llmCheck.provider}: ready` : llmCheck.state,
+          detail: llmCheck.hint,
           fixSummary:
-            keyCheck.state === 'ready'
-              ? '伺服器環境變數已具備有效格式的 GEMINI_API_KEY。'
-              : '請在 .env 檔案或部署環境變數中填入有效的 GEMINI_API_KEY 後重啟伺服器。',
+            llmCheck.state === 'ready'
+              ? `伺服器已具備有效的 ${llmCheck.provider} LLM 設定${llmCheck.liveVoiceAvailable ? '（同時支援即時通話 Live）' : '（若要啟用即時通話 Live 再另設 GEMINI_API_KEY）'}。`
+              : '請在 .env 設任一 OpenAI 相容端點（含免金鑰地端 Ollama），或填入 GEMINI_API_KEY（同時支援即時通話 Live）後重啟伺服器。',
           fixCommands:
-            keyCheck.state === 'ready'
+            llmCheck.state === 'ready'
               ? [
                   {
                     label: '執行健康檢查腳本',
@@ -3094,12 +3138,18 @@ async function createServer() {
 
   app.get('/api/bot/live-status', (_req, res) => {
     const keyCheck = inspectGeminiKeyConfig();
+    const llmCheck = inspectWebLlmConfig();
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
       apiKeyReady: keyCheck.state === 'ready',
       apiKeyState: keyCheck.state,
-      apiKeyHint: keyCheck.hint,
+      apiKeyHint:
+        keyCheck.state === 'ready'
+          ? keyCheck.hint
+          : '「即時通話 Live」使用 Google Gemini Live API 雙向串流協定，需設定 GEMINI_API_KEY（可至 Google AI Studio 或 Google Cloud Console 建立 auth key）。若僅使用 Web Bot 文字／語音回覆，可直接使用任意 OpenAI 相容 API 或免金鑰地端 Ollama，不強制需要 GEMINI_API_KEY。',
+      webLlmProvider: llmCheck.provider,
+      webLlmReady: llmCheck.state === 'ready',
       model: resolveLiveModel(),
       activeSessions: liveVoiceManager.activeSessionCount,
     });
@@ -3129,7 +3179,7 @@ async function createServer() {
   });
 
   app.get('/api/bot/status', async (_req, res) => {
-    const keyCheck = inspectGeminiKeyConfig();
+    const keyCheck = inspectWebLlmConfig();
     const nodeMajor = Number.parseInt(process.versions.node.split('.')[0], 10);
     const nodeOk = Number.isFinite(nodeMajor) && nodeMajor >= 22;
     const hostOs = process.platform === 'win32' ? 'windows' : 'linux';

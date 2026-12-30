@@ -35,7 +35,16 @@
    ```powershell
    winget install Gyan.FFmpeg
    ```
-4. **Gemini API auth key**：請至 Google AI Studio（建議，https://aistudio.google.com/apikey）或 Google Cloud Console 建立 Gemini API 的 auth key（新格式可能以 `AQ.` 開頭，不限 `AIza` 前綴；依 [Google 文件](https://ai.google.dev/gemini-api/docs/api-key)，2026 年 9 月起已拒絕 Standard key）
+4. **LLM 後端設定（以下 3 種任選其一，不綁定 Google！）**：
+   - **方案 A（任一 OpenAI 相容 API，不需 Google 金鑰）**：在 `.env` 設定 `LLM_PROVIDER=openai`、`LLM_API_BASE`（如 OpenAI `https://api.openai.com/v1`、Groq `https://api.groq.com/openai/v1`）、`LLM_API_KEY` 與 `LLM_MODEL`。
+   - **方案 B（地端 Ollama / vLLM，完全免金鑰、零雲端費用）**：在 `.env` 設定 `LLM_PROVIDER=openai`、`LLM_API_BASE=http://127.0.0.1:11434/v1` 與 `LLM_MODEL=llama3.2`（不需填任何 API Key）。
+   - **方案 C（Google Gemini，選用；僅「即時通話 Live」與「Web 錄音 Gemini STT」必備）**：至 [Google AI Studio](https://aistudio.google.com/apikey) 或 **Google Cloud Console** 建立 Gemini API **auth key**（支援 `AQ.` 新格式；依 [Google 文件](https://ai.google.dev/gemini-api/docs/api-key)，2026 年 9 月起已拒絕 Standard key）。
+
+| 功能／模式 | 需要 `GEMINI_API_KEY` 嗎？ |
+|---|---|
+| Web Bot 文字對話 + 免費 Edge-TTS／地端 Piper 語音 | **不需要**（可用 OpenAI 相容／免金鑰 Ollama／Gemini） |
+| Telegram Bot（`telegram-voice-bot\.env`） | **不需要**（獨立支援 OpenAI 相容／Ollama + Whisper） |
+| **即時通話 Live 分頁（Gemini Live API 雙向串流）**與 Web 錄音 Gemini STT | **需要**（未設僅停用這兩項，不影響 OpenAI／Ollama 文字對話） |
 
 ---
 
@@ -75,12 +84,12 @@ Get-FileHash .\telegram-voice-bot-v2.2.0-windows.zip -Algorithm SHA256
 1. 檢查 Node.js 22+、Python 3.11+、ffmpeg。
 2. 以 `npm ci --ignore-scripts` 安全安裝 Node 相依套件，並僅針對白名單套件執行 `npm rebuild esbuild`。
 3. 建立獨立虛擬環境 `telegram-voice-bot\.venv` 並以 `--require-hashes` 安裝正式版 Python 套件。
-4. 建立本機 `.env` 並透過 `icacls` 鎖定 NTFS 僅限目前帳號存取，請你**隱藏輸入 `GEMINI_API_KEY`**。
+4. 建立本機 `.env` 並透過 `icacls` 鎖定 NTFS 僅限目前帳號存取：若你已事先在 `.env` 設定 OpenAI 相容 API 或地端 Ollama（`LLM_API_BASE`／`LLM_API_KEY`），腳本會**直接略過 Gemini 金鑰詢問**；否則會以**隱藏輸入**引導填入 `GEMINI_API_KEY`。
 5. 請你輸入 **`ALLOWED_USER_IDS`**（**必填**，多人以逗號分隔；系統會自動拒絕留空或禁用範例 ID `123456`）：
    - **敏感資料提醒**：Telegram User ID 屬於敏感的個人識別資料，**請勿 commit 進 Git、貼到 GitHub Issue 或出現在截圖中**。
    - **只用網頁版**：可直接使用自訂本機專用正整數（禁 `123456`），不需填寫真實 Telegram User ID。
    - **查詢自己的 Telegram User ID**：在 Telegram 私訊 `@userinfobot`（或對自己的 Bot 傳一則訊息後，於 Telegram Bot API `getUpdates` 回傳的 `message.from.id` 查看純數字 ID），取得後僅填入本機 `.env`。
-6. 自動執行強制安全驗證（`node scripts/doctor.mjs` + 後端 `SecurityGate`）：若非本機監聽缺少 32 字元以上高強度 `WEB_API_TOKEN`、使用弱密碼、或未完成必要設定，**後端會直接拒絕啟動或回傳 HTTP 403 鎖定操作介面**。
+6. 自動執行強制安全驗證（`node scripts/doctor.mjs` + 後端 `SecurityGate`）：若非本機監聽缺少 32 字元以上高強度 `WEB_API_TOKEN`、`LLM_API_BASE` 違反防 SSRF 規則、或未完成必要設定，**後端會直接拒絕啟動或回傳 HTTP 403 鎖定操作介面**。
 7. 全部通過後，直接以正式版前端（`dist\`）啟動伺服器於 `http://localhost:3000`。
 
 ---
@@ -89,8 +98,8 @@ Get-FileHash .\telegram-voice-bot-v2.2.0-windows.zip -Algorithm SHA256
 
 用 Chrome 或 Edge 開啟：**`http://localhost:3000`**
 
-- **即時通話 Live 分頁**：點選聲線 → 按 **「開始即時語音通話」** → 允許麥克風權限即可直接雙向即時對話（支援隨時插話打斷與雙語字幕）。
-- **Web Bot 分頁**：支援文字聊天、麥克風語音辨識、多輪記憶與 Edge-TTS / Gemini TTS 語音回覆。
+- **Web Bot 分頁**：支援文字聊天（OpenAI 相容／免金鑰地端 Ollama／Gemini）、多輪記憶與免費 Edge-TTS／地端 Piper／Gemini TTS 語音回覆（Web 麥克風錄音轉文字 STT 則需 `GEMINI_API_KEY`）。
+- **即時通話 Live 分頁（選用，需 `GEMINI_API_KEY`）**：點選聲線 → 按 **「開始即時語音通話」** → 允許麥克風權限即可直接雙向即時對話（支援隨時插話打斷與雙語字幕）。
 - **圖解操作手冊**：隨附 `docs\USER_GUIDE_VISUAL.md`（看圖就會用，含去敏實機操作截圖）。
 
 > **瀏覽器麥克風權限與代理伺服器注意事項**：
@@ -111,14 +120,15 @@ npm run doctor
 
 | 現象／錯誤識別碼 | 原因 | 修正方式 |
 |---|---|---|
-| `non_loopback_missing_web_token` 或 `trust_proxy_missing_web_token` | `HOST` 不是 `127.0.0.1` 或設了 `TRUST_PROXY=1`，但沒有 32 字元以上高強度 `WEB_API_TOKEN` | 本機使用請改回 `HOST=127.0.0.1` 並留空 `TRUST_PROXY`；遠端或雲端部署請產生 32-byte（64 字元 hex）高強度隨機密碼（Git Bash：`openssl rand -hex 32`，或 PowerShell：`$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToHexString($b)`）填入 `.env` 或雲端 Secrets 的 `WEB_API_TOKEN`（這不是 Telegram 或 Gemini 金鑰） |
+| `llm_api_base_invalid`（啟動直接退出） | `LLM_API_BASE` 使用非法的協定、含帳密或指向雲端中繼資料／非本機明文 HTTP（防 SSRF） | 遠端端點請改用 `https://`（如 `https://api.openai.com/v1`）；`http://` 僅限本機 `127.0.0.1`／`localhost`（如 Ollama `http://127.0.0.1:11434/v1`） |
+| `non_loopback_missing_web_token` 或 `trust_proxy_missing_web_token` | `HOST` 不是 `127.0.0.1` 或設了 `TRUST_PROXY=1`，但沒有 32 字元以上高強度 `WEB_API_TOKEN` | 本機使用請改回 `HOST=127.0.0.1` 並留空 `TRUST_PROXY`；遠端或雲端部署請產生 32-byte（64 字元 hex）高強度隨機密碼（Git Bash：`openssl rand -hex 32`，或 PowerShell：`$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToHexString($b)`）填入 `.env` 或雲端 Secrets 的 `WEB_API_TOKEN`（這不是 Telegram 或 LLM 金鑰） |
 | `allowed_user_ids_missing` 或 `allowed_user_ids_banned_default` | 未填 `ALLOWED_USER_IDS` 或使用了禁用範例值 `123456` | 在 `.env`（或雲端 Secrets）填入自己的純數字 Telegram User ID（可私訊 `@userinfobot` 查詢）或網頁版自訂正整數（可多個，以逗號分隔；屬敏感個資請勿外流），並重新啟動 |
 | `HTTP 403`（開本機網頁就被擋） | 系統 Proxy 把 `localhost` 繞到外部代理，附加了 `X-Forwarded-For` | 開啟 Windows Proxy 設定的「略過近端位址」選項 |
 | `Port 3000` 已被佔用 | 本機其他服務正在使用 3000 埠 | 在 `.env` 設定 `PORT=3001`（維持 `HOST=127.0.0.1`）後重啟 |
 | `python` / `ffmpeg` 找不到指令 | 剛安裝完尚未重開視窗，或安裝 Python 時未勾選加入 PATH | 關閉並重新開啟 PowerShell；若仍找不到，重新執行 Python 安裝程式勾選 `Add python.exe to PATH` |
 | `esbuild` 執行檔缺失錯誤 | 手動跑了 `npm ci --ignore-scripts` 但漏了重建 `esbuild` | 執行 `npm rebuild esbuild` 後重啟 |
 
-> 若計畫將系統**對外公開或部署到雲端（AI Studio / Cloud Run 等）**，雲端環境不需要建立 `.env` 檔案，請直接於平台 Secrets 設定 `GEMINI_API_KEY`、`WEB_API_TOKEN`（`openssl rand -hex 32`）與 `ALLOWED_USER_IDS`（禁 `123456`），並先完整核對隨附的 `docs\SECURITY_CHECKLIST.md`（強制 HTTPS 反向代理、防火牆只開 443、不對外暴露 Redis 6379 與指標 9090）。
+> 若計畫將系統**對外公開或部署到雲端（Cloud Run / AI Studio 等）**，雲端環境不需要建立 `.env` 檔案，請直接於平台 Secrets 設定任一 LLM 後端（`LLM_API_BASE` + `LLM_API_KEY` + `LLM_MODEL` 或 `GEMINI_API_KEY`）、`WEB_API_TOKEN`（`openssl rand -hex 32`）與 `ALLOWED_USER_IDS`（禁 `123456`），並先完整核對隨附的 `docs\SECURITY_CHECKLIST.md`（強制 HTTPS 反向代理、防火牆只開 443、不對外暴露 Redis 6379 與指標 9090）。
 
 ---
 
@@ -147,6 +157,6 @@ npm run doctor
    powershell -NoProfile -ExecutionPolicy Bypass -File .\start-win11.ps1
    ```
    *(If installing dependencies manually, always run `npm ci --ignore-scripts` followed by `npm rebuild esbuild` instead of plain `npm install`.)*
-3. **Complete mandatory security prompts**: Enter your `GEMINI_API_KEY` (masked input, locked via owner-only NTFS ACL on `.env`) and a non-empty numeric `ALLOWED_USER_IDS` (`123456` is rejected; for Web-only usage you may use any custom positive integer, or look up your Telegram User ID via `@userinfobot` / Bot API `getUpdates` `message.from.id`). **Treat your Telegram User ID as sensitive PII** — never commit it, paste it into issues, or expose it in screenshots. The backend Security Gate automatically blocks startup or AI/voice requests (`HTTP 403`) if any security invariant is unmet.
+3. **Complete mandatory security prompts**: Configure any LLM backend (pre-set `LLM_API_BASE` + `LLM_API_KEY` for OpenAI/Groq/Ollama in `.env` to skip the Gemini prompt, or enter `GEMINI_API_KEY` when prompted — required only for Live Voice & Web Gemini STT) and a non-empty numeric `ALLOWED_USER_IDS` (`123456` is rejected; for Web-only usage you may use any custom positive integer, or look up your Telegram User ID via `@userinfobot` / Bot API `getUpdates` `message.from.id`). **Treat your Telegram User ID as sensitive PII** — never commit it, paste it into issues, or expose it in screenshots. The backend Security Gate automatically blocks startup or AI/voice requests (`HTTP 403`) if any security invariant is unmet.
 4. **Open `http://localhost:3000`** (bound strictly to `127.0.0.1` by default; required for browser microphone access). Bypass system proxies for local addresses. Run `npm run doctor` anytime for redacted diagnostics.
 5. **Upgrading**: Extract the new release into a fresh directory, copy only `.env`, and re-apply owner-only `icacls`. Never share `.env`, `live-state.json`, or your real Telegram User ID when reporting issues.

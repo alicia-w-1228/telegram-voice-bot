@@ -120,13 +120,22 @@ $existingKey = Get-EnvValue ".env" "GEMINI_API_KEY"
 if ([string]::IsNullOrWhiteSpace($existingKey)) {
     $existingKey = $env:GEMINI_API_KEY
 }
+$existingLlmBase = Get-EnvValue ".env" "LLM_API_BASE"
+if ([string]::IsNullOrWhiteSpace($existingLlmBase)) { $existingLlmBase = $env:LLM_API_BASE }
+$existingLlmKey = Get-EnvValue ".env" "LLM_API_KEY"
+if ([string]::IsNullOrWhiteSpace($existingLlmKey)) { $existingLlmKey = $env:LLM_API_KEY }
+$existingOpenAiKey = Get-EnvValue ".env" "OPENAI_API_KEY"
+if ([string]::IsNullOrWhiteSpace($existingOpenAiKey)) { $existingOpenAiKey = $env:OPENAI_API_KEY }
 
-if ([string]::IsNullOrWhiteSpace($existingKey) -or ($existingKey -imatch $placeholderPattern) -or ($existingKey -notmatch $validKeyChars)) {
+if (-not [string]::IsNullOrWhiteSpace($existingLlmBase) -or -not [string]::IsNullOrWhiteSpace($existingLlmKey) -or -not [string]::IsNullOrWhiteSpace($existingOpenAiKey)) {
+    Protect-EnvFileAcl ".env"
+    Write-Output "[OK] 已偵測到 OpenAI 相容 / 地端 Ollama LLM 設定（無須強制設定 GEMINI_API_KEY；僅「即時通話 Live」需要 GEMINI_API_KEY）"
+} elseif ([string]::IsNullOrWhiteSpace($existingKey) -or ($existingKey -imatch $placeholderPattern) -or ($existingKey -notmatch $validKeyChars)) {
     Write-Output ""
-    Write-Output "尚未設定有效的 GEMINI_API_KEY。"
-    Write-Output "請至 Google AI Studio（建議，https://aistudio.google.com/apikey）或 Google Cloud Console 建立 Gemini API 的 auth key。"
+    Write-Output "尚未設定 LLM 連線（可選 Google Gemini，或在 .env 設定 LLM_PROVIDER=openai 接 OpenAI / Groq / OpenRouter / 免金鑰地端 Ollama）。"
+    Write-Output "若要使用 Google Gemini（同時啟用「即時通話 Live」雙向語音），請至 Google AI Studio（https://aistudio.google.com/apikey）或 Google Cloud Console 建立 auth key。"
     Write-Output "（支援 AQ. 等新格式 auth key；依 Google 文件，2026 年 9 月起已拒絕 Standard key）"
-    Write-Output "請直接貼上你的 Gemini API auth key（輸入過程會自動隱藏，只寫入本機 .env）："
+    Write-Output "請貼上 GEMINI_API_KEY（輸入過程會自動隱藏；若要改用 OpenAI / Ollama，請先按 Ctrl+C 編輯 .env 的 LLM_PROVIDER 與 LLM_API_BASE）："
     $secKey = Read-Host "GEMINI_API_KEY" -AsSecureString
     $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($secKey)
     try {

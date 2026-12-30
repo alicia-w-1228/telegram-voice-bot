@@ -34,7 +34,16 @@ Install the following official tools (after installation, **close and reopen Pow
    ```powershell
    winget install Gyan.FFmpeg
    ```
-4. **Gemini API auth key**: Create a Gemini API auth key in Google AI Studio (recommended, https://aistudio.google.com/apikey) or Google Cloud Console (the new format may start with `AQ.` rather than being limited to the `AIza` prefix; per [Google documentation](https://ai.google.dev/gemini-api/docs/api-key), Standard keys have been rejected since September 2026)
+4. **Choose ANY ONE LLM backend (no Google lock-in!)**:
+   - **Option A (Any OpenAI-compatible API — no Google key needed)**: Set `LLM_PROVIDER=openai`, `LLM_API_BASE` (e.g., OpenAI `https://api.openai.com/v1`, Groq `https://api.groq.com/openai/v1`), `LLM_API_KEY`, and `LLM_MODEL` in `.env`.
+   - **Option B (Local Ollama / vLLM — zero API key, zero cloud billing)**: Set `LLM_PROVIDER=openai`, `LLM_API_BASE=http://127.0.0.1:11434/v1`, and `LLM_MODEL=llama3.2` in `.env`.
+   - **Option C (Google Gemini — optional; required ONLY for Live Voice & Web Gemini STT)**: Create a Gemini API **auth key** in [Google AI Studio](https://aistudio.google.com/apikey) or **Google Cloud Console** (supports new `AQ.` formats; per [Google documentation](https://ai.google.dev/gemini-api/docs/api-key), Standard keys have been rejected since September 2026).
+
+| Feature / Mode | `GEMINI_API_KEY` Required? |
+|---|---|
+| Web Bot text chat + free Edge-TTS / local Piper voice | **No** (OpenAI-compatible / zero-key Ollama / Gemini) |
+| Telegram Bot (`telegram-voice-bot\.env`) | **No** (independent OpenAI-compatible / Ollama + Whisper) |
+| **Live Voice tab (Gemini Live API bidi WebSocket)** & Web Gemini STT | **Yes** (omitting it only disables these two features — does not block OpenAI/Ollama chat) |
 
 ---
 
@@ -74,12 +83,12 @@ On the first run, the script automatically performs the following steps with **m
 1. Checks Node.js 22+, Python 3.11+, and ffmpeg.
 2. Safely installs Node dependencies with `npm ci --ignore-scripts` and runs `npm rebuild esbuild` exclusively for the allowlisted package.
 3. Creates an isolated virtual environment at `telegram-voice-bot\.venv` and installs production Python packages with `--require-hashes`.
-4. Creates local `.env`, locks its NTFS ACL via `icacls` to the current Windows user only, and prompts you for **masked input of `GEMINI_API_KEY`**.
+4. Creates local `.env` and locks its NTFS ACL via `icacls` to the current Windows user only: if you already configured an OpenAI-compatible API or local Ollama (`LLM_API_BASE` / `LLM_API_KEY`) in `.env`, the script **skips the Gemini key prompt automatically**; otherwise it prompts you for **masked input of `GEMINI_API_KEY`**.
 5. Prompts you for **`ALLOWED_USER_IDS`** (**required**; comma-separated for multiple users; the system automatically rejects empty values and the banned example ID `123456`):
    - **Sensitive PII Warning**: Your Telegram User ID is sensitive personally identifiable information (PII). **Never commit it to Git, paste it into GitHub Issues, or expose it in screenshots.**
    - **Web-Only Usage**: You may use any custom local positive integer (excluding `123456`) without entering your real Telegram User ID.
    - **How to Look Up Your Telegram User ID**: Direct-message `@userinfobot` on Telegram (or send a message to your own Bot and inspect `message.from.id` in the Telegram Bot API `getUpdates` response for the numeric ID), then enter it strictly in your local `.env`.
-6. Automatically runs mandatory security verification (`node scripts/doctor.mjs` + backend `SecurityGate`): if non-loopback binding lacks a 32+ character high-entropy `WEB_API_TOKEN`, uses weak secrets, or leaves mandatory settings incomplete, **the backend directly refuses to start or returns HTTP 403 to lock the UI**.
+6. Automatically runs mandatory security verification (`node scripts/doctor.mjs` + backend `SecurityGate`): if non-loopback binding lacks a 32+ character high-entropy `WEB_API_TOKEN`, if `LLM_API_BASE` violates SSRF protections, or if mandatory settings are incomplete, **the backend directly refuses to start or returns HTTP 403 to lock the UI**.
 7. Once all checks pass, starts the server with the production frontend (`dist\`) at `http://localhost:3000`.
 
 ---
@@ -88,8 +97,8 @@ On the first run, the script automatically performs the following steps with **m
 
 Open Chrome or Edge and go to: **`http://localhost:3000`**
 
-- **Live Voice Tab (`即時通話 Live`)**: Select a voice persona → click **"Start Live Voice Call" (開始即時語音通話)** → allow microphone permission for direct two-way real-time voice conversations (supports barge-in interruption and bilingual transcripts).
-- **Web Bot Tab (`Web Bot`)**: Supports text chat, microphone speech recognition, multi-turn memory, and Edge-TTS / Gemini TTS voice responses.
+- **Web Bot Tab (`Web Bot`)**: Supports text chat (OpenAI-compatible / zero-key local Ollama / Gemini), multi-turn memory, and free Edge-TTS / local Piper / Gemini TTS voice responses (Web mic audio upload STT requires `GEMINI_API_KEY`).
+- **Live Voice Tab (`即時通話 Live`, optional — requires `GEMINI_API_KEY`)**: Select a voice persona → click **"Start Live Voice Call" (開始即時語音通話)** → allow microphone permission for direct two-way real-time voice conversations (supports barge-in interruption and bilingual transcripts).
 - **Visual User Guide**: Bundled at `docs\USER_GUIDE_VISUAL.md` (English version: `docs\USER_GUIDE_VISUAL.en.md`), complete with redacted real-machine operational screenshots.
 
 > **Browser Microphone Permission & Proxy Notes**:
@@ -110,14 +119,15 @@ The system does not rely on documentation reminders alone — all rules below ar
 
 | Symptom / Error Code | Cause | Fix |
 |---|---|---|
-| `non_loopback_missing_web_token` or `trust_proxy_missing_web_token` | `HOST` is not `127.0.0.1` or `TRUST_PROXY=1` is set without a 32+ character high-entropy `WEB_API_TOKEN` | For local use, reset `HOST=127.0.0.1` and leave `TRUST_PROXY` empty; for remote or cloud deployment, generate a 32-byte (64-character hex) high-entropy random secret (Git Bash: `openssl rand -hex 32`, or PowerShell: `$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToHexString($b)`) and set it as `WEB_API_TOKEN` in `.env` or cloud Secrets (this is NOT your Telegram or Gemini key) |
+| `llm_api_base_invalid` (exits immediately on startup) | `LLM_API_BASE` uses a disallowed scheme, embedded credentials, cloud metadata host, or non-loopback plaintext HTTP (SSRF protection) | Use `https://` for remote endpoints (e.g., `https://api.openai.com/v1`); `http://` is allowed only for loopback (`127.0.0.1` / `localhost`, e.g., Ollama `http://127.0.0.1:11434/v1`) |
+| `non_loopback_missing_web_token` or `trust_proxy_missing_web_token` | `HOST` is not `127.0.0.1` or `TRUST_PROXY=1` is set without a 32+ character high-entropy `WEB_API_TOKEN` | For local use, reset `HOST=127.0.0.1` and leave `TRUST_PROXY` empty; for remote or cloud deployment, generate a 32-byte (64-character hex) high-entropy random secret (Git Bash: `openssl rand -hex 32`, or PowerShell: `$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToHexString($b)`) and set it as `WEB_API_TOKEN` in `.env` or cloud Secrets (this is NOT your Telegram or LLM key) |
 | `allowed_user_ids_missing` or `allowed_user_ids_banned_default` | `ALLOWED_USER_IDS` is empty or set to the banned example value `123456` | Enter your numeric Telegram User ID (obtainable via `@userinfobot`) or a custom positive integer for Web-only mode in `.env` (or cloud Secrets; comma-separated for multiple IDs; treat as sensitive PII and never leak it), then restart |
 | `HTTP 403` (blocked immediately on localhost) | System proxy routes `localhost` through an external proxy, attaching `X-Forwarded-For` | Enable the "Don't use the proxy server for local (intranet) addresses" option in Windows Proxy settings |
 | `Port 3000` already in use | Another local service is occupying port 3000 | Set `PORT=3001` in `.env` (keeping `HOST=127.0.0.1`) and restart |
 | `python` / `ffmpeg` command not found | Terminal was not reopened after installation, or `Add python.exe to PATH` was not checked during Python install | Close and reopen PowerShell; if still not found, re-run the Python installer and check `Add python.exe to PATH` |
 | Missing `esbuild` binary error | Manually ran `npm ci --ignore-scripts` without rebuilding `esbuild` | Run `npm rebuild esbuild` and restart |
 
-> If you plan to **expose the service publicly or deploy to the cloud (AI Studio / Cloud Run, etc.)**, no `.env` file is required in cloud environments — inject `GEMINI_API_KEY`, `WEB_API_TOKEN` (`openssl rand -hex 32`), and `ALLOWED_USER_IDS` (`123456` banned) via platform Secrets, and complete every item in the bundled `docs\SECURITY_CHECKLIST.md` (mandatory HTTPS reverse proxy, firewall allowing only port 443, never exposing Redis 6379 or metrics 9090 publicly).
+> If you plan to **expose the service publicly or deploy to the cloud (Cloud Run / AI Studio, etc.)**, no `.env` file is required in cloud environments — inject any LLM backend (`LLM_API_BASE` + `LLM_API_KEY` + `LLM_MODEL` or `GEMINI_API_KEY`), `WEB_API_TOKEN` (`openssl rand -hex 32`), and `ALLOWED_USER_IDS` (`123456` banned) via platform Secrets, and complete every item in the bundled `docs\SECURITY_CHECKLIST.md` (mandatory HTTPS reverse proxy, firewall allowing only port 443, never exposing Redis 6379 or metrics 9090 publicly).
 
 ---
 
@@ -146,6 +156,6 @@ The system does not rely on documentation reminders alone — all rules below ar
    powershell -NoProfile -ExecutionPolicy Bypass -File .\start-win11.ps1
    ```
    *(If installing dependencies manually, always run `npm ci --ignore-scripts` followed by `npm rebuild esbuild` instead of plain `npm install`.)*
-3. **Complete mandatory security prompts**: Enter your `GEMINI_API_KEY` (masked input, locked via owner-only NTFS ACL on `.env`) and a non-empty numeric `ALLOWED_USER_IDS` (`123456` is rejected; for Web-only usage you may use any custom positive integer, or look up your Telegram User ID via `@userinfobot` / Bot API `getUpdates` `message.from.id`). **Treat your Telegram User ID as sensitive PII** — never commit it, paste it into issues, or expose it in screenshots. The backend Security Gate automatically blocks startup or AI/voice requests (`HTTP 403`) if any security invariant is unmet.
+3. **Complete mandatory security prompts**: Configure any LLM backend (pre-set `LLM_API_BASE` + `LLM_API_KEY` for OpenAI/Groq/Ollama in `.env` to skip the Gemini prompt, or enter `GEMINI_API_KEY` when prompted — required only for Live Voice & Web Gemini STT) and a non-empty numeric `ALLOWED_USER_IDS` (`123456` is rejected; for Web-only usage you may use any custom positive integer, or look up your Telegram User ID via `@userinfobot` / Bot API `getUpdates` `message.from.id`). **Treat your Telegram User ID as sensitive PII** — never commit it, paste it into issues, or expose it in screenshots. The backend Security Gate automatically blocks startup or AI/voice requests (`HTTP 403`) if any security invariant is unmet.
 4. **Open `http://localhost:3000`** (bound strictly to `127.0.0.1` by default; required for browser microphone access). Bypass system proxies for local addresses. Run `npm run doctor` anytime for redacted diagnostics.
 5. **Upgrading**: Extract the new release into a fresh directory, copy only `.env`, and re-apply owner-only `icacls`. Never share `.env`, `live-state.json`, or your real Telegram User ID when reporting issues.
