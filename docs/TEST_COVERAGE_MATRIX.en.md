@@ -8,8 +8,8 @@ Answers three questions: **whether each feature has tests, what data those tests
 
 | Command | Scope | Current Count |
 | --- | --- | --- |
-| `cd telegram-voice-bot && python -m pytest` | Python unit tests (Telegram bot, bridge layer, AI Review script) | 421+ (see latest CI results) |
-| `npm run test:unit` | Node unit tests (`node:test` + `tsx`) | 154+ (see latest CI results) |
+| `cd telegram-voice-bot && python -m pytest` | Python unit tests (Telegram bot, bridge layer, AI Review script) | 421 (see latest CI results) |
+| `npm run test:unit` | Node unit tests (`node:test` + `tsx`) | 170 (see latest CI results) |
 | `npm run test:guard` | Rule sync, ReDoS timing, IP / identity / path check scripts | 6 scripts |
 
 All three run in CI (`.github/workflows/ci.yml`).
@@ -54,19 +54,21 @@ Legend: ✅ Tested with realistic corpus / scenarios; 🟡 Tested, but thin data
 
 | Feature | Status | Tests | Notes |
 | --- | --- | --- | --- |
+| Pluggable Web LLM provider & `LLM_API_BASE` SSRF guard (`llmProvider.ts`) | ✅ | `llm-provider.test.ts`, `security-gate.test.ts` | Covers zero-key local Ollama, hybrid mode, SSRF blocking & mock `/chat/completions` |
+| Cloud runtime host detection & system prompt isolation (`runtimeHost.ts`, `systemInstructions.ts`) | ✅ | `runtime-host.test.ts`, `system-instructions.test.ts` | Verifies AI Studio / Cloud Run detection and dedicated `LIVE_SYSTEM_INSTRUCTION` |
 | Injection screening, input sanitization, history sanitization | ✅ | `prompt-guard.corpus.test.ts` | Uses the exact same corpus as Python |
-| Secret masking in replies (incl. Telegram Bot Token) | ✅ | `prompt-guard.corpus.test.ts` | Covers Google / GitHub / OpenAI / Telegram Tokens and private key blocks |
+| Secret masking in replies (incl. Telegram Bot Token & `AQ.`) | ✅ | `prompt-guard.corpus.test.ts` | Covers Google / `AQ.` / GitHub / OpenAI / Telegram Tokens and private key blocks |
 | OWASP Web + LLM hardening (CSP/HSTS, `maxOutputTokens` cap) | ✅ | `owasp-hardening.test.ts` | Verifies security header assembly, HTTPS/proxy HSTS conditions, and output caps |
 | Pluggable TTS probing and SSRF defense (`ttsConfigGuard.ts`) | ✅ | `tts-probe.test.ts` | Verifies zero-key-leak probing, metadata SSRF blocking, and `.onnx` path traversal defense |
 | Dynamic admin config allowlist and heartbeat status (`runtimeConfigStore.ts`) | ✅ | `runtime-config.test.ts` | Verifies rejection of all secret fields, prompt-injection defense, atomic 0600 writes, and stale-offline detection |
 | Per-address rate limiting | ✅ | `daily-conversation.test.ts` | `express-rate-limit` is additionally mounted in `server.ts` |
 | Daily conversation retention (5 turns, midnight rollover clear) | ✅ | Same as above | `reconcile` / sync helper functions are untested |
 | GitHub URL parsing and domain spoofing defense | ✅ | `github-url.test.ts`, `codeql-hardening.test.ts` | Strictly validates `github.com` host; no substring checks |
-| Backend fail-closed security gate (Startup / Runtime 403) | ✅ | `security-gate.test.ts`, `test_main.py` | Verifies `.env 0600`, banned `123456`, strong remote token, HTTP 403 blocking |
+| Backend fail-closed security gate (Startup / Runtime 403) | ✅ | `security-gate.test.ts`, `test_main.py` | Verifies `.env 0600`, banned `123456`, strong remote token, `AQ.` & zero-key Ollama pass, SSRF block |
 | Voice / text parameter-tampering type defense (CodeQL zero-alert hardening) | ✅ | `codeql-hardening.test.ts` | Verifies array / object tampering, `Buffer.byteLength`, `express-rate-limit` |
-| Web behavioral defense (`evaluateWebBotRequest`, AES-256-GCM token, challenges & honeypot) | ✅ | `bot-guard.test.ts` | Covers IP/UA binding, tamper rejection, expiration, single-use challenge, and honeypot quarantine |
+| Web behavioral defense (`evaluateWebBotRequest`, AES-256-GCM token, HTTP 429 rate limits & honeypot) | ✅ | `bot-guard.test.ts` | Covers no-`human`-bypass, uniform 300s `browser` token, 12/m challenge & 60/m・20/m mutating HTTP 429 limits |
 | Observability (`observability.ts` W3C Trace, recursive log masking, Prometheus) | ✅ | `observability.test.ts` | Includes recursive masking of Telegram Tokens and Redis URL passwords |
-| Gemini Live WebSocket proxy, single-use ticket, PCM16 resampling | ✅ | `live-voice.test.ts` | Includes RFC 6455, IP-bound ticket, and local loopback end-to-end bridge tests (mocked upstream) |
+| Gemini Live WebSocket proxy, single-use ticket, reverse-proxy Origin, PCM16 resampling | ✅ | `live-voice.test.ts` | Includes RFC 6455, IP-bound ticket, and local loopback end-to-end bridge tests (mocked upstream) |
 | Malicious package lockfile scanning | ✅ | `malicious-scan.test.ts` | |
 | Client IP, actor identity binding, `botGuardFetch` path | ✅ | `scripts/check-*.ts` | Check scripts rather than `node:test` |
 | Rule file / generated file sync, ReDoS | ✅ | `test:guard` | |

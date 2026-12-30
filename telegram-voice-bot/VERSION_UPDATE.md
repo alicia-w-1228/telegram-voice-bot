@@ -2,8 +2,13 @@
 
 > 🌐 **語言**：[English](./VERSION_UPDATE.en.md) | **繁體中文**
 
+> 全專案完整版本總表另見根目錄 [`VERSION_UPDATE.md`](../VERSION_UPDATE.md)（[English](../VERSION_UPDATE.en.md)）。
+
 | 日期 | 修改內容名稱 | 修改內容大綱 | 修改者 | 註記 |
 |---|---|---|---|---|
+| 2026-12-30 | v2.3.1-rc.5–rc.7 Pluggable Web LLM, OpenSpec ADRs & Version Audit | 新增零相依 `server/llmProvider.ts`（支援 OpenAI 相容／免金鑰地端 Ollama 與嚴格防 SSRF 閘門），解除 Web Bot 對 Google Gemini 鎖定並於全站文件補上「功能 × API 金鑰對照表」；歸檔 `openspec/changes/v2-3-1-pluggable-llm-and-security-hardening/`（ADR-01~05）與待審閱提案 `openspec/changes/non-llm-audio-transcription/`；全面同步 `VERSION_UPDATE`、`CHANGELOG`、`TODO` 與 `測試覆蓋矩陣`。 | agent | Python 421 passed + Node 170 passed；非覆寫預發行分支 `preview/v2.3.1-rc.7` |
+| 2026-12-30 | v2.3.1-rc.3–rc.4 BotGuard Hardening, `AQ.` Auth Keys, PII & 100% Bilingual Docs | 移除 BotGuard `human` 繞過特權並補每 IP（12/m）與每權杖（60/m、寫入 20/m）HTTP 429 限流（Issue #146）；支援 `AQ.` 新格式 Gemini auth key 驗證與跨語言脫敏（Issue #148）；統一 Telegram User ID PII 保護指引（Issue #150）；完成全站 100% EN ↔ 繁體中文雙語文件與發行包雙語 `INSTALL.{md,en.md}`（PR #159）。 | agent | PRs `#147`, `#149`, `#151`, `#159`；0 斷鏈、CI/CodeQL 全綠 |
+| 2026-12-29 | v2.3.1-rc.1–rc.2 OpenSpec #22/#25/#26, OWASP & Lockfile Sync | 完成持久化多輪記憶（Redis TTL / SQLite WAL `0600`，Issue #26）、可插拔 TTS Piper WAV→MP3 與 `/api/bot/tts/probe`（Issue #25）、亞秒級動態熱重載與 5 秒去敏心跳面板（Issue #22，ADR-01 統一採 Node/React）；補齊 OWASP 4 項加固（CSP/HSTS、`maxOutputTokens`、Python `<user_message>` 與串流哨兵攔截）；移除 Email/ZIP 與 `bun.lock`，同步 Python `uv` 雜湊鎖檔與雲端預覽／WS Origin 驗證。 | agent | PRs `#104`–`#145`；Python 421 passed + Node 154+ passed |
 | 2026-12-29 | v2.2.0 CodeQL Remediation, Privacy Masking & Visual Guide | 全面修復 CodeQL 警報（參數竄改型別防禦 `voiceInputGuard.ts`、`express-rate-limit`、嚴格 GitHub 網域驗證）；前端與 Compliance 預設遮罩 `ALLOWED_USER_IDS`、`uid` 與 Redis 端點；補齊 Telegram Bot Token 與 Redis 密碼遮罩；新增 Web BotGuard 與 Observability 單元測試與圖解操作手冊 `docs/USER_GUIDE_VISUAL.md`；Redis 改採唯讀 `PING` 健康檢查與伺服器 `TIME` 租約；Observability HTTP server 防 Slowloris 與 `httpx` 自適應連線池。 | agent | Python 394 passed (89% cov) + Node 127 passed；Linux/Windows 實機驗證發版 |
 | 2026-12-28 | v2.1.0 Backend-Enforced Fail-Closed Security Gate | 新增 `server/securityGate.ts`、`GET /api/security/gate`、`SecurityGatePanel` 與 `main.py` 啟動強制檢查：`.env != 0600`、遠端缺強 `WEB_API_TOKEN` 或含禁用 ID `123456` 直接拒絕啟動（exit 1）與執行期 HTTP 403 阻斷。 | agent | 含負向啟動拒絕 Smoke Test；Linux/Windows 雙平台發版 |
 | 2026-12-28 | v2.0.0 Gemini Live Voice & Official Platform Releases | 新增零相依 RFC 6455 WebSocket 代理與 Gemini Live 即時雙向語音通話（`gemini-live-1`）、單次 IP 綁定通行證、AudioWorklet 16kHz/24kHz 與 Barge-in；新增 Linux `.tar.gz` 與 Windows `.zip` 官方實機驗證發行流程與無狀態 AI PR Review。 | agent | 同步中英文雙語 README 與 `docs/SECURITY_CHECKLIST.md` |

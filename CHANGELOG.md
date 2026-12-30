@@ -5,7 +5,19 @@
 All notable changes to **Telegram & Web AI Voice Bot** are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [Unreleased] — `v2.3.1` Pre-Release Cycle (Verification Bundles on `preview/v2.3.1-rc.*`)
+
+> See also the structured root/subpackage update logs: [`VERSION_UPDATE.en.md`](./VERSION_UPDATE.en.md) ([繁體中文](./VERSION_UPDATE.md)) and formal OpenSpec ADRs under [`openspec/README.md`](./openspec/README.md).
+
+### Added (v2.3.1 Pre-Release)
+- **Pluggable Web LLM Provider & Zero-Key Local Ollama (`server/llmProvider.ts`, PR `#160`)**: Decoupled Web Bot text chat from Google Gemini lock-in — supports any OpenAI-compatible API (`LLM_PROVIDER=openai`, `LLM_API_BASE`, `LLM_API_KEY`, `LLM_MODEL`), zero-key local Ollama/vLLM (`http://127.0.0.1:11434/v1`), or Google Gemini, with strict SSRF validation on `LLM_API_BASE` and clear **Feature × API Key Matrix** docs scoping `GEMINI_API_KEY` to Live Voice & Web Gemini STT only.
+- **Persistent Multi-Turn Memory, Pluggable TTS & Sub-Second Dynamic Admin Hot-Reload (`openspec/changes/align-issues-22-25-26/`, PRs `#109`–`#126`, Issues `#22`, `#25`, `#26`)**: Added `CONVERSATION_STORAGE=auto|redis|sqlite|memory` (Redis TTL / SQLite WAL `0600`), fixed `PiperTTSProvider` WAV→MP3 normalization + `TTS_FALLBACK_PROVIDER` + zero-secret `GET /api/bot/tts/probe`, and shipped `RuntimeConfigManager` (< 1s Redis Pub/Sub + 500ms atomic `0600` JSON hot-reload) with 5s redacted Telegram Bot heartbeat diagnostics (`GET /api/bot/runtime-status`).
+- **100% Bilingual Documentation Parity & OpenSpec Archive (PRs `#159`, `#161`)**: Achieved full EN ↔ Traditional Chinese parity across all documentation pairs, bundled both `INSTALL.md` and `INSTALL.en.md` at archive root in `.github/workflows/release.yml`, archived `openspec/changes/v2-3-1-pluggable-llm-and-security-hardening/` (ADR-01–05), and drafted the awaiting-approval OpenSpec `openspec/changes/non-llm-audio-transcription/`.
+
+### Security & Hardening (v2.3.1 Pre-Release)
+- **BotGuard Hardening & Dual HTTP 429 Rate Limits (PR `#147`, Issue `#146`)**: Removed the privileged `human` risk-scoring bypass (uniform 300s `browser` token scope), enforced non-automated UA + HMAC + SHA-256 PoW across all challenge modes, added per-IP challenge throttling (12 req/min) and per-token usage rate limits (60 req/min, 20 mutating req/min), and documented BotGuard as anti-scraper friction rather than authentication.
+- **OWASP Web + LLM Controls (`server/owaspHeaders.ts`, `opencode_client.py`, PR `#110`)**: Enforced CSP/HSTS headers, bounded `maxOutputTokens`, Python `<user_message>` delimiters, and cross-chunk stream secret/system-prompt canary interception.
+- **Auth Key Compatibility, PII Hygiene & Lockfile Discipline (PRs `#131`, `#137`, `#142`, `#144`, `#145`, `#149`, `#151`)**: Supported `AQ.` Gemini auth keys (`^[A-Za-z0-9._-]{20,}$`) + cross-language redaction, standardized Telegram User ID PII warnings, added reverse-proxy WebSocket `Origin` validation & dedicated `LIVE_SYSTEM_INSTRUCTION`, removed unused Email/ZIP + `firebase` (147 packages) and `bun.lock`, and synced Python `uv` hash lockfiles.
 
 ## [2.2.0] - 2026-12-29
 

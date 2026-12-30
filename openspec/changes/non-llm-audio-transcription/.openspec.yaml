@@ -1,0 +1,9 @@
+schema: spec-driven
+created: "2026-12-30"
+status: proposed
+baseline_commit: "c760672"
+approval_required: true
+related_capabilities:
+  - non-llm-audio-transcription
+  - pluggable-stt-provider
+  - stt-security-and-resource-guard

@@ -84,19 +84,22 @@ Enforced strictly by `.github/workflows/release.yml` — **failure on any gate i
    - Bug fixes / documentation fixes → bump Patch (e.g., `2.2.1`)
    - New features → bump Minor (e.g., `2.3.0`)
    - Pending live-machine validation → ship a Pre-release first (e.g., `2.3.0-rc.1`)
-3. **Update Versions via PR, Build, and Push to Git (Mandatory Pre-Release Cross-Model Verification Gate)**:
-   - Synchronize version numbers across `package.json`, `package-lock.json`, `CHANGELOG.md`, and `docs/release/INSTALL-{LINUX,WINDOWS}.md`, and complete full local test and production build verification (`npm run build`, `npm run test:unit`, `npm run test:guard`, `pytest`).
-   - **Before tagging and publishing an official release, push the release candidate code to GitHub (`main` or a `release/vX.Y.Z` candidate branch, strictly excluding `.env` or secret files) and proactively notify the project maintainer (with the branch / commit SHA and verification highlights)** so the maintainer can have another AI model or independent environment pull, run, and verify the application works properly.
+3. **Update Versions via PR, Build, and Push to a Fresh Preview Branch (Mandatory Pre-Release Cross-Model Verification Gate)**:
+   - Synchronize `package.json`, `package-lock.json`, `CHANGELOG.md`, `CHANGELOG.zh-TW.md`, `VERSION_UPDATE.md`, `VERSION_UPDATE.en.md`, `telegram-voice-bot/VERSION_UPDATE.{md,en.md}`, and `docs/release/INSTALL-{LINUX,WINDOWS}.{md,en.md}`, and complete full local test and production build verification (`npm run build`, `npm run test:unit`, `npm run test:guard`, `pytest`).
+   - **Preview Bundle & Branch Discipline (No Force-Push)**:
+     - Both platform archives (Linux `.tar.gz` and Windows `.zip`) MUST include top-level **`INSTALL.md` (Traditional Chinese)** and **`INSTALL.en.md` (English)** with zero `.env` or secret files.
+     - Whenever republishing a preview bundle, **always create a new incremented branch (e.g., `preview/v2.3.1-rc.6` → `preview/v2.3.1-rc.7`) and delete the superseded branch — NEVER `git push -f` over an existing preview branch**.
+     - Proactively notify the project maintainer (with `main` commit SHA, preview branch link, and `SHA256SUMS.txt`) for cross-model and independent runtime verification.
    - **Wait until the maintainer confirms external verification passed and explicitly approves release sign-off before proceeding to Step 4 to push the tag.**
 4. **Push the Tag After Sign-Off**:
    - Pre-release build (automatically marked as Pre-release):
      ```bash
-     git tag -a v2.3.0-rc.1 -m "Pre-release v2.3.0-rc.1"
-     git push origin v2.3.0-rc.1
+     git tag -a v2.3.1-rc.1 -m "Pre-release v2.3.1-rc.1"
+     git push origin v2.3.1-rc.1
      ```
    - Official stable release (after confirming the pre-release and all 4 gates pass with zero issues):
      ```bash
-     git tag -a v2.3.0 -m "Release v2.3.0"
-     git push origin v2.3.0
+     git tag -a v2.3.1 -m "Release v2.3.1"
+     git push origin v2.3.1
      ```
 5. **Verify the Release Page**: Wait for all 4 gates in the GitHub Actions `Release` workflow to pass, then inspect GitHub Releases to confirm the `Pre-release` / `Latest` badge is accurate and that both platform archives, `SHA256SUMS.txt`, and both SBOM files are attached completely.

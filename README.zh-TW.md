@@ -258,10 +258,10 @@ pytest -v --cov=.
 - [開發者說明](docs/開發者說明.md)（[English](docs/DEVELOPER_GUIDE.en.md)）
 - [本機雙平台啟動與開發環境腳本說明](README_LOCAL_RUN.md)（[English](README_LOCAL_RUN.en.md)）
 - [安全設計與取捨](docs/安全設計與取捨.md)（[English](docs/SECURITY_DESIGN_AND_TRADEOFFS.en.md)）
-- [OpenSpec 變更規格與架構取捨（ADR）— v2.3.1 可抽換 Web LLM 與安全加固](openspec/changes/v2-3-1-pluggable-llm-and-security-hardening/design.md)（[English](openspec/changes/v2-3-1-pluggable-llm-and-security-hardening/design.en.md)）· [v2.2 Issues #22/#25/#26](openspec/changes/align-issues-22-25-26/design.md)（[English](openspec/changes/align-issues-22-25-26/design.en.md)）
+- [OpenSpec 規格總索引與架構取捨（ADR）](openspec/README.zh-TW.md)（[English](openspec/README.md)）· [v2.3.1 可抽換 LLM 與安全](openspec/changes/v2-3-1-pluggable-llm-and-security-hardening/design.md) · [待審閱提案：非 LLM 音檔逐字稿](openspec/changes/non-llm-audio-transcription/proposal.md)
 - [開發安全規範](docs/開發安全規範.md)（[English](docs/SECURITY_DEVELOPMENT_GUIDELINES.en.md)）
 - [測試覆蓋矩陣](docs/測試覆蓋矩陣.md)（[English](docs/TEST_COVERAGE_MATRIX.en.md)）
-- [版本更新紀錄（CHANGELOG）](CHANGELOG.zh-TW.md) · [貢獻指南](.github/CONTRIBUTING.zh-TW.md) · [安全回報政策](.github/SECURITY.zh-TW.md)
+- [版本更新總表（`VERSION_UPDATE`）](VERSION_UPDATE.md)（[English](VERSION_UPDATE.en.md)）· [變更紀錄（CHANGELOG）](CHANGELOG.zh-TW.md) · [貢獻指南](.github/CONTRIBUTING.zh-TW.md) · [安全回報政策](.github/SECURITY.zh-TW.md)
 
 ---
 

@@ -5,7 +5,19 @@
 本檔案記錄 **Telegram & Web AI Voice Bot** 的所有重要變更。
 格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 與[語意化版本控制（Semantic Versioning）](https://semver.org/)。
 
-## [Unreleased]
+## [Unreleased] — `v2.3.1` 預發行驗證週期（測試封裝包位於 `preview/v2.3.1-rc.*`）
+
+> 結構化版本更新與根因／取捨對照表請見 [`VERSION_UPDATE.md`](./VERSION_UPDATE.md)（[English](./VERSION_UPDATE.en.md)）與正式 OpenSpec 索引 [`openspec/README.zh-TW.md`](./openspec/README.zh-TW.md)。
+
+### 新增功能（v2.3.1 預發行）
+- **可抽換 Web LLM 供應商與免金鑰地端 Ollama（`server/llmProvider.ts`，PR `#160`）**：徹底解除 Web Bot 對 Google Gemini 鎖定——支援任一 OpenAI 相容 API（`LLM_PROVIDER=openai`、`LLM_API_BASE`、`LLM_API_KEY`、`LLM_MODEL`）、免金鑰地端 Ollama / vLLM（`http://127.0.0.1:11434/v1`）或 Google Gemini；對 `LLM_API_BASE` 實施嚴格防 SSRF 檢查，並於全站雙語文件補齊「各功能 × API 金鑰對照表」，明確將 `GEMINI_API_KEY` 限定於即時通話 Live 與 Web 錄音 Gemini STT。
+- **持久化多輪記憶、可插拔 TTS 與亞秒級動態管理熱重載（`openspec/changes/align-issues-22-25-26/`，PR `#109`–`#126`，Issues `#22`, `#25`, `#26`）**：新增 `CONVERSATION_STORAGE=auto|redis|sqlite|memory`（Redis TTL / SQLite WAL `0600`）、修復 `PiperTTSProvider` WAV→MP3 正規化＋`TTS_FALLBACK_PROVIDER`＋零機密 `GET /api/bot/tts/probe`，並推出 `RuntimeConfigManager`（`< 1s` Redis Pub/Sub 與 500ms 原子 `0600` JSON 熱重載）與 5 秒去敏 Telegram Bot 心跳面板（`GET /api/bot/runtime-status`）。
+- **全站 100% 雙語文件對等與 OpenSpec 歸檔（PR `#159`, `#161`）**：完成所有文件之 EN ↔ 繁體中文成對同步、於 `.github/workflows/release.yml` 發行包頂層同時隨附 `INSTALL.md` 與 `INSTALL.en.md`、歸檔 `openspec/changes/v2-3-1-pluggable-llm-and-security-hardening/`（ADR-01～05），並起草待審閱提案 `openspec/changes/non-llm-audio-transcription/`。
+
+### 安全與防線加固（v2.3.1 預發行）
+- **BotGuard 加固與雙層 HTTP 429 限流（PR `#147`，Issue `#146`）**：移除 `human` 權杖略過行為風險評分的特權（統一 300s `browser` 範圍）、全挑戰模式強制非自動化 UA＋HMAC＋SHA-256 PoW、新增每 IP 挑戰限流（12 req/min）與每權杖使用限流（60 req/min、寫入型 20 req/min），並明文標註 BotGuard 為反爬蟲摩擦層而非身分驗證。
+- **OWASP Web + LLM 安全控制（`server/owaspHeaders.ts`、`opencode_client.py`，PR `#110`）**：強制 CSP/HSTS 安全標頭、`maxOutputTokens` 上限、Python `<user_message>` 隔離邊界與跨分塊串流機密／系統提示詞哨兵攔截。
+- **金鑰相容性、PII 保護與鎖檔衛生（PR `#131`, `#137`, `#142`, `#144`, `#145`, `#149`, `#151`）**：支援 `AQ.` 開頭 Gemini auth key（`^[A-Za-z0-9._-]{20,}$`）與跨語言脫敏、統一 Telegram User ID 敏感個資提醒、補齊反向代理 WebSocket `Origin` 驗證與獨立 `LIVE_SYSTEM_INSTRUCTION`、移除未使用的 Email/ZIP 與 `firebase`（精簡 147 個套件）及 `bun.lock`，並同步 Python `uv` 雜湊鎖檔。
 
 ## [2.2.0] - 2026-12-29
 
