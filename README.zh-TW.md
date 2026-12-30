@@ -6,7 +6,7 @@
 
 **生產級安全加固、資源自適應的 Telegram 與瀏覽器 AI 語音助手 — 在 1 vCPU / 1 GB RAM 小型 VPS 上穩定運行，並可自動擴展至 16 個機器人的高併發艦隊。**
 
-[English README](README.md) · **繁體中文完整說明** · [Telegram Bot 技術文件](telegram-voice-bot/README.md) · [部署前安全檢查清單](docs/SECURITY_CHECKLIST.md) · [安全設計與取捨](docs/安全設計與取捨.md)
+[English README](README.md) · **繁體中文完整說明** · [Telegram Bot 技術文件](telegram-voice-bot/README.zh-TW.md) · [部署前安全檢查清單](docs/SECURITY_CHECKLIST.zh-TW.md) · [安全設計與取捨](docs/安全設計與取捨.md)
 
 [![CI](https://github.com/alicia-w-1228/telegram-voice-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/alicia-w-1228/telegram-voice-bot/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/alicia-w-1228/telegram-voice-bot?style=flat&color=10b981)](https://github.com/alicia-w-1228/telegram-voice-bot/releases)
@@ -195,7 +195,7 @@ cp .env.example .env && chmod 600 .env
 - **後端強制安全閘道（`server/securityGate.ts`）與 OWASP 加固（`server/owaspHeaders.ts`）**：若 POSIX `.env` 權限非 `0600`、`.env` 被 Git 追蹤、非本機或反向代理未設 32 字元以上高強度 `WEB_API_TOKEN`、或包含禁用 ID `123456`，啟動直接拒絕（`exit 1`）；並強制套用 CSP／HSTS 安全標頭、LLM 輸出 Token 上限與零密鑰設定白名單（`server/runtimeConfigValidation.ts`）。
 - **BotGuard、多層速率限制與即時通話 WebSocket 驗證**：全站非 `/health` 路由掛載標準 `express-rate-limit`，並為 `/api/bot/challenge*` 加上每分鐘 12 次獨立限流與每權杖使用限流（每分鐘 60 次／寫入 20 次）、AES-256-GCM 綁定 IP/UA 之 5 分鐘非特權權杖（任何挑戰權杖皆不得略過行為風險評分）、SHA-256 Proof-of-Work 驗證、隱藏表單欄位蜜罐（Form Honeypot）；即時通話採用 **30 秒單次使用、綁定 IP 的通行證**（`POST /api/bot/live-ticket` + `Sec-WebSocket-Protocol` + 同源 `Origin` 驗證），確保 `GEMINI_API_KEY` 絕不離開伺服器。*（注意：BotGuard 僅為低階爬蟲防護，**絕非身分驗證**；公開對外部署務必啟用 `WEB_API_TOKEN` 並搭配 **Cloudflare Turnstile / WAF** 等邊緣防護服務。）*
 - **預設介面去敏遮罩與零機密日誌**：介面預設遮罩 `ALLOWED_USER_IDS`、對話 `ID`、氣泡 `uid=***` 與 Redis 端點（`local-redis` / `remote-redis (masked)`）；結構化 JSON 日誌器與 Telegram Bot 錯誤 ring buffer 寫入前一律強制脫敏。
-- **部署前基線、OWASP 對照與待辦追蹤**：上線前請核對 [部署前安全與維運自我檢查清單](docs/SECURITY_CHECKLIST.md)、[OWASP Web & LLM 安全合規對照表](docs/OWASP_SECURITY_COMPLIANCE.md) 與 [專案待辦清單（docs/TODO.md）](docs/TODO.md)。
+- **部署前基線、OWASP 對照與待辦追蹤**：上線前請核對 [部署前安全與維運自我檢查清單](docs/SECURITY_CHECKLIST.zh-TW.md)、[OWASP Web & LLM 安全合規對照表](docs/OWASP_SECURITY_COMPLIANCE.md) 與 [專案待辦清單（docs/TODO.md）](docs/TODO.md)。
 
 ### 內建可觀測性與合規稽核
 - **健康與指標端點**：`/health`（存活檢查）、`/ready`（快取式就緒檢查）、`/metrics`（Prometheus v0.0.4 格式，含 `conversation_persistence_errors_total` 與 `tts_fallback_total`）、`/api/bot/runtime-status`（Telegram Bot 即時心跳與去敏錯誤）與即時監控圖表。
@@ -223,7 +223,7 @@ mypy bot/ main.py --ignore-missing-imports
 pytest -v --cov=.
 ```
 
-壓力測試方法與數據請見 [`LOAD_TEST_REPORT.md`](LOAD_TEST_REPORT.md)。
+壓力測試方法與數據請見 [`LOAD_TEST_REPORT.md`](LOAD_TEST_REPORT.md)（[English](LOAD_TEST_REPORT.en.md)）。
 
 ---
 
@@ -240,22 +240,22 @@ pytest -v --cov=.
 
 ## 完整文件索引
 
-- [圖解操作手冊（看圖就會用・USER_GUIDE_VISUAL.md）](docs/USER_GUIDE_VISUAL.md)
+- [圖解操作手冊（看圖就會用・USER_GUIDE_VISUAL.md）](docs/USER_GUIDE_VISUAL.md)（[English](docs/USER_GUIDE_VISUAL.en.md)）
 - [正式版發行安裝指南：Linux](docs/release/INSTALL-LINUX.md) · [Windows 11](docs/release/INSTALL-WINDOWS.md) · [發行驗證與打包安全說明](docs/release/RELEASE_PROCESS.md)
-- [部署前安全與維運自我檢查清單（SECURITY_CHECKLIST.md）](docs/SECURITY_CHECKLIST.md)
+- [部署前安全與維運自我檢查清單](docs/SECURITY_CHECKLIST.zh-TW.md)（[English](docs/SECURITY_CHECKLIST.md)）
 - [English README](README.md)
-- [Telegram Bot 技術文件](telegram-voice-bot/README.md)
-- [開發者說明](docs/開發者說明.md)
-- [本機雙平台啟動與開發環境腳本說明](README_LOCAL_RUN.md)
-- [安全設計與取捨](docs/安全設計與取捨.md)
-- [開發安全規範](docs/開發安全規範.md)
-- [測試覆蓋矩陣](docs/測試覆蓋矩陣.md)
-- [版本更新紀錄（CHANGELOG）](CHANGELOG.md) · [貢獻指南](.github/CONTRIBUTING.md) · [安全回報政策](.github/SECURITY.md)
+- [Telegram Bot 技術文件](telegram-voice-bot/README.zh-TW.md)（[English](telegram-voice-bot/README.md)）
+- [開發者說明](docs/開發者說明.md)（[English](docs/DEVELOPER_GUIDE.en.md)）
+- [本機雙平台啟動與開發環境腳本說明](README_LOCAL_RUN.md)（[English](README_LOCAL_RUN.en.md)）
+- [安全設計與取捨](docs/安全設計與取捨.md)（[English](docs/SECURITY_DESIGN_AND_TRADEOFFS.en.md)）
+- [開發安全規範](docs/開發安全規範.md)（[English](docs/SECURITY_DEVELOPMENT_GUIDELINES.en.md)）
+- [測試覆蓋矩陣](docs/測試覆蓋矩陣.md)（[English](docs/TEST_COVERAGE_MATRIX.en.md)）
+- [版本更新紀錄（CHANGELOG）](CHANGELOG.zh-TW.md) · [貢獻指南](.github/CONTRIBUTING.zh-TW.md) · [安全回報政策](.github/SECURITY.zh-TW.md)
 
 ---
 
 ## 參與貢獻與授權
 
-歡迎提交 PR、Issue 與功能建議！請先閱讀 [貢獻指南](.github/CONTRIBUTING.md) 或使用 [Bug 回報](https://github.com/alicia-w-1228/telegram-voice-bot/issues/new?template=bug_report.yml) / [功能許願](https://github.com/alicia-w-1228/telegram-voice-bot/issues/new?template=feature_request.yml) 模板。
+歡迎提交 PR、Issue 與功能建議！請先閱讀 [貢獻指南](.github/CONTRIBUTING.zh-TW.md) 或使用 [Bug 回報](https://github.com/alicia-w-1228/telegram-voice-bot/issues/new?template=bug_report.yml) / [功能許願](https://github.com/alicia-w-1228/telegram-voice-bot/issues/new?template=feature_request.yml) 模板。
 
 如果這個專案對你有幫助，歡迎點一顆 **Star** 支持！本專案採用 [MIT License](LICENSE) 釋出。

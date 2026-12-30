@@ -1,5 +1,7 @@
 # Contributing
 
+> 🌐 **Language**: **English** | [繁體中文](./CONTRIBUTING.zh-TW.md)
+
 1. Fork the repository
 2. Create a feature branch
 3. Make changes

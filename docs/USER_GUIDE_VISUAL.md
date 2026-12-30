@@ -1,5 +1,7 @@
 # Web Voice Bot 圖解操作手冊（看圖就會用）
 
+> 🌐 **語言**：[English](./USER_GUIDE_VISUAL.en.md) | **繁體中文**
+
 > 所有截圖皆來自實機兩輪測試通過後的畫面，敏感欄位（`ALLOWED_USER_IDS`、對話 `uid`、Redis 端點）已由程式預設遮罩保護。
 
 ---

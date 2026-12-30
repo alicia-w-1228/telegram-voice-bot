@@ -1,5 +1,7 @@
 # Design: Align Open Issues #22, #25, and #26
 
+> 🌐 **語言**：[English](./design.en.md) | **繁體中文**
+
 > **Change ID**: `align-issues-22-25-26`  
 > **Related Issues**: `#22` (Admin Dashboard & Hot Reload), `#25` (Pluggable TTS Providers), `#26` (Persistent Multi-Turn Memory)
 

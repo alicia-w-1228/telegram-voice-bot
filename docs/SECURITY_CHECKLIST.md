@@ -1,5 +1,7 @@
 # Pre-Deployment Security & Operations Checklist / 部署前安全與維運自我檢查清單
 
+> 🌐 **Language**: **English** | [繁體中文](./SECURITY_CHECKLIST.zh-TW.md)
+
 > Standard operational hardening baseline for self-hosted deployments. Verify every item meets the expected state before running on a personal workstation, VPS, or cloud host.
 >
 > 適用於本機、VPS 與雲端自架環境的標準部署健檢基準。建議於首次上線前與每次定期維護時逐項確認。

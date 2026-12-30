@@ -1,5 +1,7 @@
 # OWASP Top 10（Web + LLM 2025）安全合規對照報告
 
+> 🌐 **語言**：[English](./OWASP_SECURITY_COMPLIANCE.en.md) | **繁體中文**
+
 > **盤點與補齊日期**：`2026-12-29`  
 > **適用範圍**：`telegram-voice-bot` 全棧（Node.js/Express Web 控制台、React 前端、Python Telegram Bot 核心）
 

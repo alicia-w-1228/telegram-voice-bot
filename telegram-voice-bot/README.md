@@ -1,5 +1,7 @@
 # telegram-voice-bot
 
+> 🌐 **Language**: **English** | [繁體中文](./README.zh-TW.md)
+
 A low-resource Telegram voice bot with text chat, remote speech-to-text
 transcription, TTS replies, and daily quota enforcement via Redis.
 

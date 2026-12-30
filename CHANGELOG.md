@@ -1,5 +1,7 @@
 # Changelog
 
+> 🌐 **Language**: **English** | [繁體中文](./CHANGELOG.zh-TW.md)
+
 All notable changes to **Telegram & Web AI Voice Bot** are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 

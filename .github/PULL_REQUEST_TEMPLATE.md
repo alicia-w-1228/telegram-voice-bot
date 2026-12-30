@@ -1,3 +1,5 @@
+> 🌐 **Language**: **English** | [繁體中文](./PULL_REQUEST_TEMPLATE.zh-TW.md)
+
 ## What
 
 <!-- Brief description of changes -->
