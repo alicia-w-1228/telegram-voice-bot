@@ -108,14 +108,32 @@ flowchart LR
 
 ---
 
+### ADR-06：原生 Anthropic Claude Messages API 零 SDK 雙端整合（狀態：✅ Accepted · 2026-12-30）
+
+- **問題**：雖然 Anthropic 提供 OpenAI 相容端點（`https://api.anthropic.com/v1`）可快速試通，但官方明確將相容層定位為測試用途，正式使用（如 Prompt Caching、原生 `system` 欄位、精準錯誤碼 `529` 與穩定 SSE 串流）須使用原生 Messages API（`POST /v1/messages`）。
+- **決策**：
+  1. **零新增外部 SDK 套件**：拒絕安裝 `@anthropic-ai/sdk` 或 Python `anthropic` SDK；Web 端直接於 `server/llmProvider.ts` 以 Node 22 原生 `fetch` 實作 `callAnthropicMessagesChat()`，Python Telegram Bot 端於 `telegram-voice-bot/bot/opencode_client.py` 複用既有 `httpx` 同時實作非串流 `chat()` 與原生 SSE `chat_stream()`（`content_block_delta` / `text_delta`）。新增執行期套件數為 `0` **`[實測]`**、前端 bundle 膨脹 `0 bytes` **`[實測]`**。
+  2. **嚴格協定正規化與可選強化**：
+     - 將系統提示詞放入頂層 `system` 欄位（開啟 `ANTHROPIC_PROMPT_CACHE=true` 時附加 `cache_control: { type: "ephemeral" }`）。
+     - 透過 `buildAnthropicMessages()` / `_build_anthropic_messages()` 將 `model` 轉為 `assistant`、移除開頭非 `user` 歷史、合併相鄰同角色對話，確保永遠符合 Anthropic 嚴格交替角色規範（避免 HTTP 400）。
+     - 支援 `ANTHROPIC_API_VERSION`（預設 `2023-06-01`）、選填 `ANTHROPIC_WORKSPACE_ID`（白名單正規式 `^[A-Za-z0-9._-]{1,128}$` 防止標頭注入）與可調 `LLM_TIMEOUT_MS`（預設 `20000`，安全夾限 `5000–120000`）。
+  3. **安全與金鑰防洩漏同步加固**：
+     - `ANTHROPIC_API_BASE` 共用 `validateLlmApiBaseUrl()` SSRF 檢查；`.githooks/pre-commit` 新增零依賴 `sk-ant-[0-9A-Za-z_-]{20,}` 攔截規則；Python `opencode_client.py` 將串流尾端緩衝 `_SUSPICIOUS_TAIL_RE` 的 `sk-` 上限由 `60` 擴增至 `140` 字元，確保 ~108 字元的 `sk-ant-api03-...` 金鑰跨分塊串流時不會半途外洩；`main.py` 將 `ANTHROPIC_API_KEY` 納入 `TokenRedactingFormatter` 與錯誤 Ring Buffer 遮罩清單。
+- **誠實取捨與限制**：
+  - 原生 Claude 僅負責文字對話（搭配免費 Edge-TTS / 地端 Piper 即可語音回覆）；Web 麥克風 Gemini STT 與「即時通話 Live」仍需選填 `GEMINI_API_KEY`。
+  - 因無正式付費 Claude 金鑰，目前驗證方式為雙端 mock HTTP / SSE 單元測試（Node `176/176` `[實測]`、Python `424/424` `[實測]`），真實雲端實機連線待擁有者填入自備金鑰測試。
+
+---
+
 ## 4. 降級與故障模式總表
 
 | 元件 | 故障情境 | 系統行為 | 使用者感知與處置 |
 |---|---|---|---|
-| `llmProvider.ts` | 未設 `GEMINI_API_KEY`，但已設 OpenAI 相容／地端 Ollama | **正常啟動與對話**；僅 `liveVoiceAvailable = false` | Web Bot 文字＋Edge-TTS 照常運作；Live 分頁提示補設 `GEMINI_API_KEY` |
-| `llmProvider.ts` | `LLM_API_BASE` 指向 `169.254.169.254` 或遠端明文 `http://` | **Fail-Closed 拒絕啟動**（`llm_api_base_invalid`） | 印出防 SSRF 修正指引，絕不發出外連請求 |
-| `llmProvider.ts` | 地端 Ollama 未啟動或逾時（> 20s） | 單次請求失敗並回傳安全錯誤訊息（不含金鑰） | 伺服器不崩潰，重啟 Ollama 後即恢復 |
-| `transcribeVoiceAudio` | 使用 OpenAI／Ollama（無 `GEMINI_API_KEY`）卻按 Web 麥克風錄音 | 攔截並回傳明確繁中說明 | 引導改用文字對話＋Edge-TTS，或補設 `GEMINI_API_KEY` |
+| `llmProvider.ts` | 未設 `GEMINI_API_KEY`，但已設原生 Claude 或 OpenAI 相容／地端 Ollama | **正常啟動與對話**；僅 `liveVoiceAvailable = false` | Web Bot 文字＋Edge-TTS 照常運作；Live 分頁提示補設 `GEMINI_API_KEY` |
+| `llmProvider.ts` | `ANTHROPIC_API_BASE` / `LLM_API_BASE` 指向 `169.254.169.254` 或遠端明文 `http://` | **Fail-Closed 拒絕啟動**（`llm_api_base_invalid`） | 印出防 SSRF 修正指引，絕不發出外連請求 |
+| `llmProvider.ts` | Claude API 回傳 HTTP `401/403`、`429`、`529` 或逾時 | 單次請求失敗並回傳去敏中文提示（不含金鑰） | 伺服器不崩潰；可檢查金鑰／`ANTHROPIC_WORKSPACE_ID` 或調高 `LLM_TIMEOUT_MS` |
+| `llmProvider.ts` | 地端 Ollama 未啟動或逾時（> `LLM_TIMEOUT_MS`） | 單次請求失敗並回傳安全錯誤訊息（不含金鑰） | 伺服器不崩潰，重啟 Ollama 後即恢復 |
+| `transcribeVoiceAudio` | 使用 Claude／OpenAI／Ollama（無 `GEMINI_API_KEY`）卻按 Web 麥克風錄音 | 攔截並回傳明確繁中說明 | 引導改用文字對話＋Edge-TTS，或補設 `GEMINI_API_KEY` |
 | `botGuard.ts` | 單一權杖 1 分鐘內超過 60 次請求或 20 次寫入 | 回傳 **HTTP 429**＋`Retry-After` | 正常人類互動不受影響；濫用腳本被節流 |
 
 ---

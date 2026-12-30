@@ -77,8 +77,10 @@ import {
   STT_SYSTEM_INSTRUCTION,
 } from './server/systemInstructions.ts';
 import {
+  callAnthropicMessagesChat,
   callOpenAiCompatibleChat,
   inspectWebLlmConfig,
+  resolveLlmTimeoutMs,
 } from './server/llmProvider.ts';
 import {
   probeTtsProviders,
@@ -586,6 +588,38 @@ async function generateBotReply(
   const wrappedUser = wrapUntrustedUserMessage(screenUserText(userText));
   const chatMaxOutputTokens = resolveGeminiMaxOutputTokens();
 
+  if (llm.provider === 'anthropic') {
+    if (llm.state !== 'ready' || !llm.apiBase || !llm.model) {
+      throw new Error(llm.hint);
+    }
+    const apiKey = (process.env.ANTHROPIC_API_KEY ?? process.env.LLM_API_KEY ?? '').trim();
+    const promptCache = ['1', 'true', 'yes'].includes(
+      (process.env.ANTHROPIC_PROMPT_CACHE ?? '').trim().toLowerCase()
+    );
+    const { reply: rawReply, modelUsed } = await callAnthropicMessagesChat({
+      apiBase: llm.apiBase,
+      apiKey,
+      model: llm.model,
+      systemInstruction: BOT_SYSTEM_INSTRUCTION,
+      history: preparedHistory,
+      wrappedUserMessage: wrappedUser,
+      maxOutputTokens: chatMaxOutputTokens,
+      apiVersion: process.env.ANTHROPIC_API_VERSION,
+      workspaceId: process.env.ANTHROPIC_WORKSPACE_ID,
+      promptCache,
+      timeoutMs: resolveLlmTimeoutMs(),
+    });
+    const reply = sanitizeBotOutput(rawReply);
+    if (!reply) {
+      throw new Error('Model returned an empty reply.');
+    }
+    return {
+      reply,
+      llmMs: Date.now() - t0,
+      modelUsed,
+    };
+  }
+
   if (llm.provider === 'openai') {
     if (llm.state !== 'ready' || !llm.apiBase || !llm.model) {
       throw new Error(llm.hint);
@@ -599,6 +633,7 @@ async function generateBotReply(
       history: preparedHistory,
       wrappedUserMessage: wrappedUser,
       maxOutputTokens: chatMaxOutputTokens,
+      timeoutMs: resolveLlmTimeoutMs(),
     });
     const reply = sanitizeBotOutput(rawReply);
     if (!reply) {
@@ -3147,7 +3182,7 @@ async function createServer() {
       apiKeyHint:
         keyCheck.state === 'ready'
           ? keyCheck.hint
-          : '「即時通話 Live」使用 Google Gemini Live API 雙向串流協定，需設定 GEMINI_API_KEY（可至 Google AI Studio 或 Google Cloud Console 建立 auth key）。若僅使用 Web Bot 文字／語音回覆，可直接使用任意 OpenAI 相容 API 或免金鑰地端 Ollama，不強制需要 GEMINI_API_KEY。',
+          : '「即時通話 Live」使用 Google Gemini Live API 雙向串流協定，需設定 GEMINI_API_KEY（可至 Google AI Studio 或 Google Cloud Console 建立 auth key）。若僅使用 Web Bot 文字／語音回覆，可直接使用原生 Claude（LLM_PROVIDER=anthropic）、任意 OpenAI 相容 API 或免金鑰地端 Ollama，不強制需要 GEMINI_API_KEY。',
       webLlmProvider: llmCheck.provider,
       webLlmReady: llmCheck.state === 'ready',
       model: resolveLiveModel(),

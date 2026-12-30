@@ -73,6 +73,11 @@ if printf '%s\n' "$ADDED_LINES" | grep -qE 'ghp_[0-9A-Za-z]{36}|github_pat_[0-9A
   BLOCKED=1
 fi
 
+if printf '%s\n' "$ADDED_LINES" | grep -qE 'sk-ant-[0-9A-Za-z_-]{20,}'; then
+  echo "[防呆攔截] 偵測到疑似 Anthropic / Claude API Key (sk-ant-...) 存在於本次變更中！" >&2
+  BLOCKED=1
+fi
+
 if [ "$BLOCKED" -ne 0 ]; then
   echo "" >&2
   echo "已自動取消此次 git commit 以避免金鑰外洩到 GitHub。" >&2

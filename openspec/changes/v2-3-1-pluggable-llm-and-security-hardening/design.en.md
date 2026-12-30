@@ -108,14 +108,32 @@ flowchart LR
 
 ---
 
+### ADR-06: Zero-SDK Native Anthropic Claude Messages API Integration Across Both Runtimes (Status: ✅ Accepted · 2026-12-30)
+
+- **Problem**: While Anthropic offers an OpenAI compatibility layer (`https://api.anthropic.com/v1`) for quick evaluation, Anthropic's official documentation positions it as non-production and recommends the native Messages API (`POST /v1/messages`) for full features such as prompt caching, native `system` fields, accurate overload handling (`HTTP 529`), and reliable SSE streaming.
+- **Decision**:
+  1. **Zero New External SDK Dependencies**: Rejected adding `@anthropic-ai/sdk` or Python `anthropic`; implemented `callAnthropicMessagesChat()` in `server/llmProvider.ts` on Node 22 native `fetch`, and extended `telegram-voice-bot/bot/opencode_client.py` on existing `httpx` for both `chat()` and native SSE `chat_stream()` (`content_block_delta` / `text_delta`). New runtime dependencies: `0` **`[Measured]`**; frontend bundle growth: `0 bytes` **`[Measured]`**.
+  2. **Strict Protocol Normalization & Optional Enhancements**:
+     - Hoists system instruction into top-level `system` (attaching `cache_control: { type: "ephemeral" }` when `ANTHROPIC_PROMPT_CACHE=true`).
+     - Normalizes history via `buildAnthropicMessages()` / `_build_anthropic_messages()` (`model` → `assistant`, drops leading non-`user` turns, merges consecutive same-role turns) to guarantee strict user/assistant alternation without HTTP 400 errors.
+     - Supports `ANTHROPIC_API_VERSION` (default `2023-06-01`), optional `ANTHROPIC_WORKSPACE_ID` (allowlist regex `^[A-Za-z0-9._-]{1,128}$` preventing header injection), and configurable `LLM_TIMEOUT_MS` (default `20000`, clamped to `5000–120000`).
+  3. **Synchronized Security & Secret Redaction Hardening**:
+     - `ANTHROPIC_API_BASE` shares `validateLlmApiBaseUrl()` SSRF validation; `.githooks/pre-commit` adds a zero-dependency `sk-ant-[0-9A-Za-z_-]{20,}` blocker; Python `opencode_client.py` widens `_SUSPICIOUS_TAIL_RE` `sk-` holdback from `60` to `140` chars so ~108-char `sk-ant-api03-...` keys cannot leak across SSE chunks; `main.py` registers `ANTHROPIC_API_KEY` in `TokenRedactingFormatter` and the error ring buffer.
+- **Honest Trade-offs & Scope**:
+  - Native Claude powers text chat (paired with free Edge-TTS / local Piper for voice output); Web mic Gemini STT and the Gemini Live Voice tab still require optional `GEMINI_API_KEY`.
+  - Without a live paid Claude API key in CI, verification covers mocked HTTP & SSE unit suites on both runtimes (Node `176/176` **`[Measured]`**, Python `424/424` **`[Measured]`**); live cloud round-trip verification occurs when the operator supplies their own key.
+
+---
+
 ## 4. Failure & Degradation Modes
 
 | Component | Failure Scenario | System Behavior | User Impact & Remediation |
 |---|---|---|---|
-| `llmProvider.ts` | No `GEMINI_API_KEY`, valid OpenAI-compatible or local Ollama set | **Starts & chats normally**; `liveVoiceAvailable = false` | Web Bot chat + Edge-TTS work normally; Live tab guides optional Gemini key setup |
-| `llmProvider.ts` | `LLM_API_BASE` points to `169.254.169.254` or remote `http://` | **Fail-closed startup refusal** (`llm_api_base_invalid`) | Prints SSRF remediation; zero outbound network request issued |
-| `llmProvider.ts` | Local Ollama stopped or times out (> 20s) | Request fails with secret-free error message | Server stays healthy; resumes immediately once Ollama is up |
-| `transcribeVoiceAudio` | OpenAI / Ollama mode (no `GEMINI_API_KEY`) invokes Web mic STT | Rejects with clear guidance before client init | Guides user to text chat + Edge-TTS or optional `GEMINI_API_KEY` |
+| `llmProvider.ts` | No `GEMINI_API_KEY`, valid native Claude or OpenAI-compatible / local Ollama set | **Starts & chats normally**; `liveVoiceAvailable = false` | Web Bot chat + Edge-TTS work normally; Live tab guides optional Gemini key setup |
+| `llmProvider.ts` | `ANTHROPIC_API_BASE` / `LLM_API_BASE` points to `169.254.169.254` or remote `http://` | **Fail-closed startup refusal** (`llm_api_base_invalid`) | Prints SSRF remediation; zero outbound network request issued |
+| `llmProvider.ts` | Claude API returns HTTP `401/403`, `429`, `529`, or times out | Request fails with redacted guidance (zero secret leak) | Server stays healthy; check key / `ANTHROPIC_WORKSPACE_ID` or raise `LLM_TIMEOUT_MS` |
+| `llmProvider.ts` | Local Ollama stopped or times out (> `LLM_TIMEOUT_MS`) | Request fails with secret-free error message | Server stays healthy; resumes immediately once Ollama is up |
+| `transcribeVoiceAudio` | Claude / OpenAI / Ollama mode (no `GEMINI_API_KEY`) invokes Web mic STT | Rejects with clear guidance before client init | Guides user to text chat + Edge-TTS or optional `GEMINI_API_KEY` |
 | `botGuard.ts` | Single token exceeds 60 req/min or 20 mutating req/min | Returns **HTTP 429** + `Retry-After` | Normal humans unaffected; automated bursts throttled |
 
 ---

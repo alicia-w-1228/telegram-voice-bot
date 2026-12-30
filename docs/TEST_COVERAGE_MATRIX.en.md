@@ -8,8 +8,8 @@ Answers three questions: **whether each feature has tests, what data those tests
 
 | Command | Scope | Current Count |
 | --- | --- | --- |
-| `cd telegram-voice-bot && python -m pytest` | Python unit tests (Telegram bot, bridge layer, AI Review script) | 421 (see latest CI results) |
-| `npm run test:unit` | Node unit tests (`node:test` + `tsx`) | 170 (see latest CI results) |
+| `cd telegram-voice-bot && python -m pytest` | Python unit tests (Telegram bot, bridge layer, AI Review script) | 424 (`[Measured]`, see latest CI results) |
+| `npm run test:unit` | Node unit tests (`node:test` + `tsx`) | 176 (`[Measured]`, see latest CI results) |
 | `npm run test:guard` | Rule sync, ReDoS timing, IP / identity / path check scripts | 6 scripts |
 
 All three run in CI (`.github/workflows/ci.yml`).

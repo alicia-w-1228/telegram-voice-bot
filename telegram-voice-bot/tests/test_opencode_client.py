@@ -616,3 +616,149 @@ def test_injection_rules_are_not_quadratic_on_adversarial_input():
         start = time.perf_counter()
         oc._injection_category(text)
         assert time.perf_counter() - start < 0.5, f"slow on seed {seed!r}"
+
+
+class TestAnthropicNativeClient:
+    """Verify zero-SDK native Anthropic Messages API support (chat + SSE stream + redaction)."""
+
+    def test_provider_detection_and_headers(self):
+        fake_key = "AnthropicFixture_" + "A" * 24
+        with (
+            patch.object(oc_mod, "ZEN_PROVIDER", "anthropic"),
+            patch.object(oc_mod, "ANTHROPIC_API_KEY", fake_key),
+            patch.object(oc_mod, "ANTHROPIC_API_BASE", "https://api.anthropic.com/v1/"),
+            patch.object(oc_mod, "ANTHROPIC_API_VERSION", "2023-06-01"),
+            patch.object(oc_mod, "ANTHROPIC_WORKSPACE_ID", "wrkspc_01Test"),
+        ):
+            assert oc_mod._is_anthropic_provider() is True
+            assert oc_mod._endpoint() == "https://api.anthropic.com/v1/messages"
+            headers = oc_mod._headers()
+            assert headers["x-api-key"] == fake_key
+            assert headers["anthropic-version"] == "2023-06-01"
+            assert headers["anthropic-workspace-id"] == "wrkspc_01Test"
+            assert "Authorization" not in headers
+
+        # Header injection in workspace ID is ignored
+        with (
+            patch.object(oc_mod, "ZEN_PROVIDER", "claude"),
+            patch.object(oc_mod, "ANTHROPIC_API_KEY", fake_key),
+            patch.object(oc_mod, "ANTHROPIC_WORKSPACE_ID", "bad\r\nX-Evil: 1"),
+        ):
+            assert "anthropic-workspace-id" not in oc_mod._headers()
+
+        # Auto mode selects Anthropic when only ANTHROPIC_API_KEY is set
+        with (
+            patch.object(oc_mod, "ZEN_PROVIDER", "auto"),
+            patch.object(oc_mod, "ANTHROPIC_API_KEY", fake_key),
+            patch.object(oc_mod, "ZEN_API_KEY", ""),
+        ):
+            assert oc_mod._is_anthropic_provider() is True
+
+        # Auto mode keeps OpenAI-compatible path when ZEN_API_KEY is configured
+        with (
+            patch.object(oc_mod, "ZEN_PROVIDER", "auto"),
+            patch.object(oc_mod, "ANTHROPIC_API_KEY", ""),
+            patch.object(oc_mod, "ZEN_API_KEY", "test-zen-key"),
+        ):
+            assert oc_mod._is_anthropic_provider() is False
+
+    @pytest.mark.asyncio()
+    async def test_native_anthropic_chat_payload_and_response(self):
+        captured: dict[str, object] = {}
+        fake_key = "AnthropicFixture_" + "B" * 24
+
+        async def _fake_post(url, *, json=None, headers=None):
+            captured["url"] = url
+            captured["json"] = json
+            captured["headers"] = headers
+            resp = MagicMock(spec=httpx.Response)
+            resp.status_code = 200
+            resp.raise_for_status = MagicMock()
+            resp.json.return_value = {
+                "model": "claude-sonnet-5-6",
+                "content": [
+                    {"type": "text", "text": "你好，"},
+                    {"type": "text", "text": "這是原生 Claude 回覆！"},
+                ],
+            }
+            return resp
+
+        client = MagicMock()
+        client.post = AsyncMock(side_effect=_fake_post)
+
+        with (
+            patch.object(oc_mod, "ZEN_PROVIDER", "anthropic"),
+            patch.object(oc_mod, "ANTHROPIC_API_KEY", fake_key),
+            patch.object(oc_mod, "ANTHROPIC_MODEL", "claude-sonnet-5-6"),
+            patch.object(oc_mod, "ANTHROPIC_PROMPT_CACHE", True),
+            patch.object(oc_mod.bot.http_client, "get_client", return_value=client),
+        ):
+            reply = await oc_mod.chat(
+                1,
+                "請問如何測試？",
+                history=[
+                    {"role": "assistant", "content": "leading assistant dropped"},
+                    {"role": "user", "content": "第一句"},
+                    {"role": "user", "content": "第二句"},
+                    {"role": "assistant", "content": "好的"},
+                ],
+            )
+
+        assert reply == "你好，這是原生 Claude 回覆！"
+        assert captured["url"] == "https://api.anthropic.com/v1/messages"
+        body = captured["json"]
+        assert isinstance(body, dict)
+        assert body["model"] == "claude-sonnet-5-6"
+        assert isinstance(body["system"], list)
+        assert body["system"][0]["cache_control"] == {"type": "ephemeral"}
+        turns = body["messages"]
+        assert [t["role"] for t in turns] == ["user", "assistant", "user"]
+        assert "第一句" in turns[0]["content"] and "第二句" in turns[0]["content"]
+
+    @pytest.mark.asyncio()
+    async def test_native_anthropic_stream_and_long_sk_ant_redaction(self):
+        # Construct a synthetic 108-char Anthropic-like token split across chunks
+        part1 = "-".join(["sk", "ant", "api03", "A" * 35])
+        part2 = "B" * 40
+        part3 = "C" * 20
+        full_secret = part1 + part2 + part3
+        sse_lines = [
+            'event: message_start',
+            'data: {"type":"message_start","message":{"id":"msg_1"}}',
+            f'data: {{"type":"content_block_delta","delta":{{"type":"text_delta","text":"前綴 {part1}"}}}}',
+            f'data: {{"type":"content_block_delta","delta":{{"type":"text_delta","text":"{part2}"}}}}',
+            f'data: {{"type":"content_block_delta","delta":{{"type":"text_delta","text":"{part3} 後綴"}}}}',
+            'data: {"type":"message_stop"}',
+        ]
+
+        class _FakeStreamResp:
+            def raise_for_status(self):
+                return None
+
+            async def aiter_lines(self):
+                for line in sse_lines:
+                    yield line
+
+        class _FakeStreamCtx:
+            async def __aenter__(self):
+                return _FakeStreamResp()
+
+            async def __aexit__(self, *_args):
+                return False
+
+        client = MagicMock()
+        client.stream = MagicMock(return_value=_FakeStreamCtx())
+
+        with (
+            patch.object(oc_mod, "ZEN_PROVIDER", "anthropic"),
+            patch.object(oc_mod, "ANTHROPIC_API_KEY", "AnthropicFixture_" + "D" * 24),
+            patch.object(oc_mod.bot.http_client, "get_client", return_value=client),
+        ):
+            chunks = [c async for c in oc_mod.chat_stream(1, "hello")]
+
+        joined = "".join(chunks)
+        assert full_secret not in joined
+        assert part1 not in joined
+        assert "***REDACTED_SECRET***" in joined
+        assert "前綴" in joined
+        assert "後綴" in joined

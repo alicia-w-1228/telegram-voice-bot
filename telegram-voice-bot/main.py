@@ -32,6 +32,7 @@ from bot import handlers
 from bot.config import (
     ACTIVE_DEPLOYMENT_PROFILE,
     ALLOWED_USER_IDS,
+    ANTHROPIC_API_KEY,
     BOT_HEARTBEAT_PATH,
     BOT_QUEUE_MAXSIZE,
     BOT_WORKERS,
@@ -49,6 +50,7 @@ from bot.config import (
     WHISPER_API_KEY,
     WHISPER_URL,
     ZEN_API_KEY,
+    ZEN_PROVIDER,
 )
 from bot.config import (
     LOG_FORMAT as CONFIG_LOG_FORMAT,
@@ -113,6 +115,7 @@ _secrets = [
         TELEGRAM_BOT_TOKEN,
         *(b.token for b in _configured_bots),
         ZEN_API_KEY,
+        ANTHROPIC_API_KEY,
         WHISPER_API_KEY,
         TTS_API_KEY,
         _extract_url_secret(REDIS_URL),
@@ -318,8 +321,15 @@ def run_preflight_check() -> int:
 
     if not bots and (not TELEGRAM_BOT_TOKEN or TELEGRAM_BOT_TOKEN == "your_token_here"):
         errors.append("TELEGRAM_BOT_TOKEN is missing or still set to the placeholder.")
-    if not ZEN_API_KEY:
-        errors.append("ZEN_API_KEY is missing; LLM replies cannot be generated.")
+    if not ZEN_API_KEY and not ANTHROPIC_API_KEY:
+        if ZEN_PROVIDER in ("anthropic", "claude"):
+            errors.append(
+                "ANTHROPIC_API_KEY (or ZEN_API_KEY) is missing; Claude replies cannot be generated."
+            )
+        else:
+            errors.append(
+                "ZEN_API_KEY (or ANTHROPIC_API_KEY) is missing; LLM replies cannot be generated."
+            )
     if not ALLOWED_USER_IDS:
         warnings.append("ALLOWED_USER_IDS is empty (default-deny: all users rejected).")
     if not WHISPER_URL and not WHISPER_API_KEY:
@@ -385,8 +395,10 @@ def main(argv: list[str] | None = None) -> None:
             logger.error("TELEGRAM_BOT_TOKEN is not set! Copy .env.example to .env.")
             sys.exit(1)
 
-        if not ZEN_API_KEY:
-            logger.error("ZEN_API_KEY is not set; the bot cannot generate replies.")
+        if not ZEN_API_KEY and not ANTHROPIC_API_KEY:
+            logger.error(
+                "Neither ZEN_API_KEY nor ANTHROPIC_API_KEY is set; the bot cannot generate replies."
+            )
             sys.exit(1)
 
         if not ALLOWED_USER_IDS:

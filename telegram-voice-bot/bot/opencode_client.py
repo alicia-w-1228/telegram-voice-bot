@@ -8,11 +8,18 @@ import httpx
 
 import bot.http_client
 from bot.config import (
+    ANTHROPIC_API_BASE,
+    ANTHROPIC_API_KEY,
+    ANTHROPIC_API_VERSION,
+    ANTHROPIC_MODEL,
+    ANTHROPIC_PROMPT_CACHE,
+    ANTHROPIC_WORKSPACE_ID,
     SYSTEM_POLICY_SENTINEL,
     ZEN_API_BASE,
     ZEN_API_KEY,
     ZEN_MAX_TOKENS,
     ZEN_MODEL,
+    ZEN_PROVIDER,
     build_system_prompt,
 )
 from bot.retry import request_with_retry
@@ -190,15 +197,112 @@ def screen_assistant_text(text: str) -> str:
     return cleaned
 
 
+_ANTHROPIC_DEFAULT_MODEL = "claude-haiku-5-5"
+_ANTHROPIC_WORKSPACE_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+_DEFAULT_ZEN_MODEL = "deepseek-v4.1-flash-free"
+
+
+def _is_anthropic_provider() -> bool:
+    """True when the native Anthropic Messages API should be used instead of OpenAI-compat."""
+    provider = (ZEN_PROVIDER or "auto").strip().lower()
+    if provider in ("anthropic", "claude"):
+        return True
+    return (
+        provider == "auto"
+        and bool((ANTHROPIC_API_KEY or "").strip())
+        and not (ZEN_API_KEY or "").strip()
+    )
+
+
 def _endpoint() -> str:
+    if _is_anthropic_provider():
+        base = (ANTHROPIC_API_BASE or "https://api.anthropic.com/v1").strip().rstrip("/")
+        if base.endswith("/messages"):
+            return base
+        if base.endswith("/v1"):
+            return f"{base}/messages"
+        return f"{base}/v1/messages"
     return f"{ZEN_API_BASE.rstrip('/')}/chat/completions"
 
 
 def _headers() -> dict[str, str]:
     headers = {"Content-Type": "application/json"}
+    if _is_anthropic_provider():
+        key = (ANTHROPIC_API_KEY or ZEN_API_KEY or "").strip()
+        if key:
+            headers["x-api-key"] = key
+        headers["anthropic-version"] = (
+            ANTHROPIC_API_VERSION or "2023-06-01"
+        ).strip() or "2023-06-01"
+        ws = (ANTHROPIC_WORKSPACE_ID or "").strip()
+        if ws and _ANTHROPIC_WORKSPACE_ID_RE.fullmatch(ws):
+            headers["anthropic-workspace-id"] = ws
+        return headers
     if ZEN_API_KEY:
         headers["Authorization"] = f"Bearer {ZEN_API_KEY}"
     return headers
+
+
+def _resolve_anthropic_model() -> str:
+    explicit = (ANTHROPIC_MODEL or "").strip()
+    if explicit:
+        return explicit
+    zen = (ZEN_MODEL or "").strip()
+    if zen and zen != _DEFAULT_ZEN_MODEL:
+        return zen
+    return _ANTHROPIC_DEFAULT_MODEL
+
+
+def _build_anthropic_messages(
+    msgs: list[dict[str, str]],
+) -> tuple[str, list[dict[str, str]]]:
+    """Split system prompt and normalize history into strictly alternating user/assistant turns."""
+    system_prompt = ""
+    turns: list[dict[str, str]] = []
+    for item in msgs:
+        role = item.get("role")
+        content = item.get("content", "")
+        if role == "system":
+            system_prompt = f"{system_prompt}\n{content}".strip() if system_prompt else content
+            continue
+        if role not in ("user", "assistant") or not content:
+            continue
+        if not turns and role != "user":
+            continue
+        if turns and turns[-1]["role"] == role:
+            turns[-1]["content"] = f"{turns[-1]['content']}\n\n{content}"
+        else:
+            turns.append({"role": role, "content": content})
+    return system_prompt, turns
+
+
+def _anthropic_body(
+    text: str,
+    history: list[dict[str, str]] | None = None,
+    *,
+    stream: bool = False,
+) -> dict[str, object]:
+    system_prompt, turns = _build_anthropic_messages(_messages(text, history))
+    system_field: object = (
+        [
+            {
+                "type": "text",
+                "text": system_prompt,
+                "cache_control": {"type": "ephemeral"},
+            }
+        ]
+        if ANTHROPIC_PROMPT_CACHE
+        else system_prompt
+    )
+    body: dict[str, object] = {
+        "model": _resolve_anthropic_model(),
+        "max_tokens": ZEN_MAX_TOKENS if ZEN_MAX_TOKENS > 0 else 1024,
+        "system": system_field,
+        "messages": turns,
+    }
+    if stream:
+        body["stream"] = True
+    return body
 
 
 def _safe_operator_appendix() -> str | None:
@@ -258,12 +362,16 @@ async def chat(
     *,
     history: list[dict[str, str]] | None = None,
 ) -> str:
-    body: dict[str, object] = {
-        "model": ZEN_MODEL,
-        "messages": _messages(text, history),
-    }
-    if ZEN_MAX_TOKENS > 0:
-        body["max_tokens"] = ZEN_MAX_TOKENS
+    is_anthropic = _is_anthropic_provider()
+    if is_anthropic:
+        body = _anthropic_body(text, history, stream=False)
+    else:
+        body = {
+            "model": ZEN_MODEL,
+            "messages": _messages(text, history),
+        }
+        if ZEN_MAX_TOKENS > 0:
+            body["max_tokens"] = ZEN_MAX_TOKENS
 
     async def _send() -> httpx.Response:
         return await bot.http_client.get_client().post(
@@ -274,7 +382,16 @@ async def chat(
 
     resp = await request_with_retry(_send, label="LLM request")
     resp.raise_for_status()
-    raw = resp.json()["choices"][0]["message"]["content"]
+    data = resp.json()
+    if is_anthropic:
+        blocks = data.get("content") or []
+        raw = "".join(
+            block.get("text", "")
+            for block in blocks
+            if isinstance(block, dict) and block.get("type") == "text"
+        )
+    else:
+        raw = data["choices"][0]["message"]["content"]
     return sanitize_bot_output(raw)
 
 
@@ -284,7 +401,7 @@ _SUSPICIOUS_TAIL_RE = re.compile(
     r"|AQ\.[0-9A-Za-z._-]{0,60}"
     r"|ghp_[0-9A-Za-z]{0,36}"
     r"|github_pat_[0-9A-Za-z_]{0,60}"
-    r"|sk-[0-9A-Za-z_-]{0,60}"
+    r"|sk-[0-9A-Za-z_-]{0,140}"
     r"|\d{8,10}(?::[A-Za-z0-9_-]{0,50})?"
     r"|rediss?://[^\s]{0,120}"
     r"|-----BEGIN[\s\S]{0,4000}"
@@ -311,13 +428,17 @@ async def chat_stream(
     history: list[dict[str, str]] | None = None,
 ):
     """Stream LLM response token by token via SSE with prefix-aware secret/sentinel redaction."""
-    body: dict[str, object] = {
-        "model": ZEN_MODEL,
-        "messages": _messages(text, history),
-        "stream": True,
-    }
-    if ZEN_MAX_TOKENS > 0:
-        body["max_tokens"] = ZEN_MAX_TOKENS
+    is_anthropic = _is_anthropic_provider()
+    if is_anthropic:
+        body = _anthropic_body(text, history, stream=True)
+    else:
+        body = {
+            "model": ZEN_MODEL,
+            "messages": _messages(text, history),
+            "stream": True,
+        }
+        if ZEN_MAX_TOKENS > 0:
+            body["max_tokens"] = ZEN_MAX_TOKENS
 
     client = bot.http_client.get_client()
     buf = ""
@@ -341,10 +462,21 @@ async def chat_stream(
                 chunk = json.loads(payload)
             except json.JSONDecodeError:
                 continue
-            # Some providers emit a final usage-only chunk with "choices": [].
-            choices = chunk.get("choices") or [{}]
-            delta = choices[0].get("delta") or {}
-            content = delta.get("content")
+            if is_anthropic:
+                event_type = chunk.get("type")
+                if event_type == "message_stop":
+                    break
+                if event_type != "content_block_delta":
+                    continue
+                delta = chunk.get("delta") or {}
+                if delta.get("type") != "text_delta":
+                    continue
+                content = delta.get("text")
+            else:
+                # Some providers emit a final usage-only chunk with "choices": [].
+                choices = chunk.get("choices") or [{}]
+                delta = choices[0].get("delta") or {}
+                content = delta.get("content")
             if not content:
                 continue
             buf += content

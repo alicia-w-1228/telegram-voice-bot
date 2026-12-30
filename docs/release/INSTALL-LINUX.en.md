@@ -35,15 +35,16 @@ sudo apt update && sudo apt install -y python3 python3-venv ffmpeg curl
 
 - **Node.js 22 LTS or newer**: https://nodejs.org/ (confirm `node -v` shows `v22.x` or newer)
 - **Choose ANY ONE LLM backend (no Google lock-in!)**:
-  - **Option A (Any OpenAI-compatible API — no Google key needed)**: Set `LLM_PROVIDER=openai`, `LLM_API_BASE` (e.g., OpenAI `https://api.openai.com/v1`, Groq `https://api.groq.com/openai/v1`), `LLM_API_KEY`, and `LLM_MODEL` in `.env`.
-  - **Option B (Local Ollama / vLLM — zero API key, zero cloud billing)**: Set `LLM_PROVIDER=openai`, `LLM_API_BASE=http://127.0.0.1:11434/v1`, and `LLM_MODEL=llama3.2` in `.env`.
-  - **Option C (Google Gemini — optional; required ONLY for Live Voice & Web Gemini STT)**: Create a Gemini API **auth key** in [Google AI Studio](https://aistudio.google.com/apikey) or **Google Cloud Console** (supports new `AQ.` formats; per [Google documentation](https://ai.google.dev/gemini-api/docs/api-key), Standard keys have been rejected since September 2026).
+  - **Option A (Native Anthropic Claude — no Google key needed)**: Set `LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY`, and `ANTHROPIC_MODEL=claude-haiku-5-5` (or `claude-sonnet-5-6`; optional `ANTHROPIC_PROMPT_CACHE=true`, `LLM_TIMEOUT_MS=20000`) in `.env`.
+  - **Option B (Any OpenAI-compatible API — no Google key needed)**: Set `LLM_PROVIDER=openai`, `LLM_API_BASE` (e.g., OpenAI `https://api.openai.com/v1`, Groq `https://api.groq.com/openai/v1`), `LLM_API_KEY`, and `LLM_MODEL` in `.env`.
+  - **Option C (Local Ollama / vLLM — zero API key, zero cloud billing)**: Set `LLM_PROVIDER=openai`, `LLM_API_BASE=http://127.0.0.1:11434/v1`, and `LLM_MODEL=llama3.2` in `.env`.
+  - **Option D (Google Gemini — optional; required ONLY for Live Voice & Web Gemini STT)**: Create a Gemini API **auth key** in [Google AI Studio](https://aistudio.google.com/apikey) or **Google Cloud Console** (supports new `AQ.` formats; per [Google documentation](https://ai.google.dev/gemini-api/docs/api-key), Standard keys have been rejected since September 2026).
 
 | Feature / Mode | `GEMINI_API_KEY` Required? |
 |---|---|
-| Web Bot text chat + free Edge-TTS / local Piper voice | **No** (OpenAI-compatible / zero-key Ollama / Gemini) |
-| Telegram Bot (`telegram-voice-bot/.env`) | **No** (independent OpenAI-compatible / Ollama + Whisper) |
-| **Live Voice tab (Gemini Live API bidi WebSocket)** & Web Gemini STT | **Yes** (omitting it only disables these two features — does not block OpenAI/Ollama chat) |
+| Web Bot text chat + free Edge-TTS / local Piper voice | **No** (Native Claude / OpenAI-compatible / zero-key Ollama / Gemini) |
+| Telegram Bot (`telegram-voice-bot/.env`) | **No** (independent Native Claude / OpenAI-compatible / Ollama + Whisper) |
+| **Live Voice tab (Gemini Live API bidi WebSocket)** & Web Gemini STT | **Yes** (omitting it only disables these two features — does not block Claude / OpenAI / Ollama chat) |
 
 ---
 
