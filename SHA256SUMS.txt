@@ -1,0 +1,3 @@
+f9ece28acacf37ce3b3896b6309913e7e64af8b4f15d19dba8bcefd9ab8c8621  sbom-npm.json
+b93f8900c56c3be7cc7beeb93764d0635dcb96df3bb8ceb80ede0b8b0675c661  telegram-voice-bot-v2.3.1-rc.10-linux.tar.gz
+b5e3877c597d76f7a43403a08b9f86fd1762f546575350e3275e6c07145db08c  telegram-voice-bot-v2.3.1-rc.10-windows.zip
