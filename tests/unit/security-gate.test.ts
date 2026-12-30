@@ -284,4 +284,50 @@ describe('Backend Security Gate enforcement', () => {
       assert.ok(ssrfBlocked.violations.some((v) => v.id === 'llm_api_base_invalid'));
     });
   });
+
+  it('allows native Anthropic Claude without GEMINI_API_KEY and blocks SSRF or placeholder Anthropic settings', () => {
+    withTempDir((dir) => {
+      const nativeClaude = evaluateSecurityGate({
+        host: '127.0.0.1',
+        rootDir: dir,
+        checkGitTrackedEnv: false,
+        env: {
+          LLM_PROVIDER: 'anthropic',
+          ANTHROPIC_API_KEY: SAMPLE_API_VALUE,
+          LLM_MODEL: 'claude-haiku-5-5',
+          ALLOWED_USER_IDS: '10001',
+        },
+      });
+      assert.equal(nativeClaude.startupPassed, true);
+      assert.equal(nativeClaude.passed, true);
+      assert.equal(nativeClaude.violations.length, 0);
+
+      const badAnthropicUrl = evaluateSecurityGate({
+        host: '127.0.0.1',
+        rootDir: dir,
+        checkGitTrackedEnv: false,
+        env: {
+          LLM_PROVIDER: 'anthropic',
+          ANTHROPIC_API_BASE: 'http://169.254.169.254/v1',
+          ANTHROPIC_API_KEY: SAMPLE_API_VALUE,
+          ALLOWED_USER_IDS: '10001',
+        },
+      });
+      assert.equal(badAnthropicUrl.startupPassed, false);
+      assert.ok(badAnthropicUrl.violations.some((v) => v.id === 'llm_api_base_invalid'));
+
+      const placeholderAnthropicKey = evaluateSecurityGate({
+        host: '127.0.0.1',
+        rootDir: dir,
+        checkGitTrackedEnv: false,
+        env: {
+          LLM_PROVIDER: 'anthropic',
+          ANTHROPIC_API_KEY: 'your_anthropic_api_key',
+          ALLOWED_USER_IDS: '10001',
+        },
+      });
+      assert.equal(placeholderAnthropicKey.startupPassed, false);
+      assert.ok(placeholderAnthropicKey.violations.some((v) => v.id === 'gemini_api_key_invalid'));
+    });
+  });
 });

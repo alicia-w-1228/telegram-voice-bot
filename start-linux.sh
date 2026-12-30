@@ -128,15 +128,16 @@ EXISTING_KEY="${GEMINI_API_KEY:-$(read_env_val GEMINI_API_KEY)}"
 EXISTING_LLM_BASE="${LLM_API_BASE:-$(read_env_val LLM_API_BASE)}"
 EXISTING_LLM_KEY="${LLM_API_KEY:-$(read_env_val LLM_API_KEY)}"
 EXISTING_OPENAI_KEY="${OPENAI_API_KEY:-$(read_env_val OPENAI_API_KEY)}"
-if [ -n "$EXISTING_LLM_BASE" ] || [ -n "$EXISTING_LLM_KEY" ] || [ -n "$EXISTING_OPENAI_KEY" ]; then
+EXISTING_ANTHROPIC_KEY="${ANTHROPIC_API_KEY:-$(read_env_val ANTHROPIC_API_KEY)}"
+if [ -n "$EXISTING_ANTHROPIC_KEY" ] || [ -n "$EXISTING_LLM_BASE" ] || [ -n "$EXISTING_LLM_KEY" ] || [ -n "$EXISTING_OPENAI_KEY" ]; then
   chmod 600 .env 2>/dev/null || true
-  echo "[OK] 已偵測到 OpenAI 相容 / 地端 Ollama LLM 設定（無須強制設定 GEMINI_API_KEY；僅「即時通話 Live」需要 GEMINI_API_KEY）"
+  echo "[OK] 已偵測到 Claude / OpenAI 相容 / 地端 Ollama LLM 設定（無須強制設定 GEMINI_API_KEY；僅「即時通話 Live」需要 GEMINI_API_KEY）"
 elif is_invalid_key "$EXISTING_KEY"; then
   echo ""
-  echo "尚未設定 LLM 連線（可選 Google Gemini，或在 .env 設定 LLM_PROVIDER=openai 接 OpenAI / Groq / OpenRouter / 免金鑰地端 Ollama）。"
+  echo "尚未設定 LLM 連線（可選 Google Gemini，或在 .env 設定 LLM_PROVIDER=anthropic 接原生 Claude、或 LLM_PROVIDER=openai 接 OpenAI / Groq / OpenRouter / 免金鑰地端 Ollama）。"
   echo "若要使用 Google Gemini（同時啟用「即時通話 Live」雙向語音），請至 Google AI Studio（https://aistudio.google.com/apikey）或 Google Cloud Console 建立 auth key。"
   echo "（支援 AQ. 等新格式 auth key；依 Google 文件，2026 年 9 月起已拒絕 Standard key）"
-  echo "請貼上 GEMINI_API_KEY（輸入過程會自動隱藏；若要改用 OpenAI / Ollama，請先按 Ctrl+C 編輯 .env 的 LLM_PROVIDER 與 LLM_API_BASE）："
+  echo "請貼上 GEMINI_API_KEY（輸入過程會自動隱藏；若要改用 Claude / OpenAI / Ollama，請先按 Ctrl+C 編輯 .env）："
   read -rsp "GEMINI_API_KEY: " INPUT_KEY
   echo ""
   INPUT_KEY="$(printf '%s' "$INPUT_KEY" | tr -d '\r\n')"

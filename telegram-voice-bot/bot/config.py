@@ -175,11 +175,24 @@ FFMPEG_LEASE_TTL_SEC = get_positive_int(
     "FFMPEG_LEASE_TTL_SEC", max(15, FFMPEG_TIMEOUT_SEC + 10)
 )
 
+ZEN_PROVIDER = get("ZEN_PROVIDER", "auto").strip().lower() or "auto"
 ZEN_API_BASE = get("ZEN_API_BASE", "https://opencode.ai/inference/openai/v1")
 ZEN_MODEL = get("ZEN_MODEL", "deepseek-v4.1-flash-free")
 ZEN_MAX_TOKENS = max(0, get_int("ZEN_MAX_TOKENS", 1024))
 # Require explicit configuration; do not read other apps' credential stores.
 ZEN_API_KEY: str = get("ZEN_API_KEY", "")
+
+# Optional native Anthropic Claude Messages API settings (zero extra SDK dependencies)
+ANTHROPIC_API_BASE = get("ANTHROPIC_API_BASE", "https://api.anthropic.com/v1")
+ANTHROPIC_API_KEY: str = get("ANTHROPIC_API_KEY", "")
+ANTHROPIC_MODEL = get("ANTHROPIC_MODEL", "")
+ANTHROPIC_API_VERSION = get("ANTHROPIC_API_VERSION", "2023-06-01")
+ANTHROPIC_WORKSPACE_ID = get("ANTHROPIC_WORKSPACE_ID", "").strip()
+ANTHROPIC_PROMPT_CACHE = get("ANTHROPIC_PROMPT_CACHE", "false").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+)
 
 # Observability: Prometheus metrics, /health & /ready server, JSON logs, OpenTelemetry
 LOG_FORMAT = get("LOG_FORMAT", "json").strip().lower()

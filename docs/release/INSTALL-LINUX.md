@@ -35,16 +35,17 @@ sudo apt update && sudo apt install -y python3 python3-venv ffmpeg curl
 ```
 
 - **Node.js 22 LTS 以上**：https://nodejs.org/（確認 `node -v` 顯示 `v22.x` 或更新）
-- **LLM 後端設定（以下 3 種任選其一，不綁定 Google！）**：
-  - **方案 A（任一 OpenAI 相容 API，不需 Google 金鑰）**：在 `.env` 設定 `LLM_PROVIDER=openai`、`LLM_API_BASE`（如 OpenAI `https://api.openai.com/v1`、Groq `https://api.groq.com/openai/v1`）、`LLM_API_KEY` 與 `LLM_MODEL`。
-  - **方案 B（地端 Ollama / vLLM，完全免金鑰、零雲端費用）**：在 `.env` 設定 `LLM_PROVIDER=openai`、`LLM_API_BASE=http://127.0.0.1:11434/v1` 與 `LLM_MODEL=llama3.2`（不需填任何 API Key）。
-  - **方案 C（Google Gemini，選用；僅「即時通話 Live」與「Web 錄音 Gemini STT」必備）**：至 [Google AI Studio](https://aistudio.google.com/apikey) 或 **Google Cloud Console** 建立 Gemini API **auth key**（支援 `AQ.` 新格式；依 [Google 文件](https://ai.google.dev/gemini-api/docs/api-key)，2026 年 9 月起已拒絕 Standard key）。
+- **LLM 後端設定（以下 4 種任選其一，不綁定 Google！）**：
+  - **方案 A（原生 Anthropic Claude，不需 Google 金鑰）**：在 `.env` 設定 `LLM_PROVIDER=anthropic`、`ANTHROPIC_API_KEY` 與 `ANTHROPIC_MODEL=claude-haiku-5-5`（或 `claude-sonnet-5-6`；選填 `ANTHROPIC_PROMPT_CACHE=true`、`LLM_TIMEOUT_MS=20000`）。
+  - **方案 B（任一 OpenAI 相容 API，不需 Google 金鑰）**：在 `.env` 設定 `LLM_PROVIDER=openai`、`LLM_API_BASE`（如 OpenAI `https://api.openai.com/v1`、Groq `https://api.groq.com/openai/v1`）、`LLM_API_KEY` 與 `LLM_MODEL`。
+  - **方案 C（地端 Ollama / vLLM，完全免金鑰、零雲端費用）**：在 `.env` 設定 `LLM_PROVIDER=openai`、`LLM_API_BASE=http://127.0.0.1:11434/v1` 與 `LLM_MODEL=llama3.2`（不需填任何 API Key）。
+  - **方案 D（Google Gemini，選用；僅「即時通話 Live」與「Web 錄音 Gemini STT」必備）**：至 [Google AI Studio](https://aistudio.google.com/apikey) 或 **Google Cloud Console** 建立 Gemini API **auth key**（支援 `AQ.` 新格式；依 [Google 文件](https://ai.google.dev/gemini-api/docs/api-key)，2026 年 9 月起已拒絕 Standard key）。
 
 | 功能／模式 | 需要 `GEMINI_API_KEY` 嗎？ |
 |---|---|
-| Web Bot 文字對話 + 免費 Edge-TTS／地端 Piper 語音 | **不需要**（可用 OpenAI 相容／免金鑰 Ollama／Gemini） |
-| Telegram Bot（`telegram-voice-bot/.env`） | **不需要**（獨立支援 OpenAI 相容／Ollama + Whisper） |
-| **即時通話 Live 分頁（Gemini Live API 雙向串流）**與 Web 錄音 Gemini STT | **需要**（未設僅停用這兩項，不影響 OpenAI／Ollama 文字對話） |
+| Web Bot 文字對話 + 免費 Edge-TTS／地端 Piper 語音 | **不需要**（可用原生 Claude／OpenAI 相容／免金鑰 Ollama／Gemini） |
+| Telegram Bot（`telegram-voice-bot/.env`） | **不需要**（獨立支援原生 Claude／OpenAI 相容／Ollama + Whisper） |
+| **即時通話 Live 分頁（Gemini Live API 雙向串流）**與 Web 錄音 Gemini STT | **需要**（未設僅停用這兩項，不影響 Claude／OpenAI／Ollama 文字對話） |
 
 ---
 

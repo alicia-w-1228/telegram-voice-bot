@@ -238,30 +238,37 @@ function checkGeminiAndAllowlist(env: NodeJS.ProcessEnv): SecurityViolation[] {
     violations.push({
       id: 'gemini_api_key_missing',
       phase: 'runtime',
-      title: '尚未設定任何 LLM 連線（OpenAI 相容／地端 Ollama 或 Gemini）',
+      title: '尚未設定任何 LLM 連線（Claude／OpenAI 相容／地端 Ollama 或 Gemini）',
       reason: '未設定任何有效的伺服器端 LLM Provider，系統禁止執行 AI 對話呼叫。',
       remediation:
-        '一般 Web Bot 對話可任選：(1) 任何 OpenAI 相容 API（於 .env 設 LLM_PROVIDER=openai、LLM_API_BASE、LLM_API_KEY、LLM_MODEL）；(2) 地端免金鑰 Ollama（LLM_PROVIDER=openai + LLM_API_BASE=http://127.0.0.1:11434/v1）；或 (3) Google Gemini auth key（請至 Google AI Studio https://aistudio.google.com/apikey 或 Google Cloud Console 建立並填入 GEMINI_API_KEY，同時啟用「即時通話 Live」；依 Google 文件 2026 年 9 月起已拒絕 Standard key）。',
+        '一般 Web Bot 對話可任選：(1) 原生 Claude（於 .env 設 LLM_PROVIDER=anthropic + ANTHROPIC_API_KEY + LLM_MODEL=claude-haiku-5-5）；(2) 任何 OpenAI 相容 API（LLM_PROVIDER=openai、LLM_API_BASE、LLM_API_KEY、LLM_MODEL）；(3) 地端免金鑰 Ollama（LLM_PROVIDER=openai + LLM_API_BASE=http://127.0.0.1:11434/v1）；或 (4) Google Gemini auth key（請至 Google AI Studio https://aistudio.google.com/apikey 或 Google Cloud Console 建立並填入 GEMINI_API_KEY，同時啟用「即時通話 Live」；依 Google 文件 2026 年 9 月起已拒絕 Standard key）。',
     });
   } else if (llm.state === 'invalid_url') {
     violations.push({
       id: 'llm_api_base_invalid',
       phase: 'startup',
-      title: 'LLM_API_BASE 網址無效或不安全（SSRF 防護攔截）',
+      title: 'LLM_API_BASE / ANTHROPIC_API_BASE 網址無效或不安全（SSRF 防護攔截）',
       reason: llm.hint,
       remediation:
-        '遠端 OpenAI 相容端點必須使用 https://（例如 https://api.openai.com/v1），僅本機 Ollama / vLLM 允許 http://127.0.0.1 或 http://localhost。',
+        '遠端端點必須使用 https://（例如 https://api.anthropic.com/v1 或 https://api.openai.com/v1），僅本機 Ollama / vLLM 允許 http://127.0.0.1 或 http://localhost。',
     });
   } else if (llm.state === 'placeholder' || llm.state === 'invalid_format') {
     violations.push({
       id: 'gemini_api_key_invalid',
       phase: 'startup',
-      title: llm.provider === 'openai' ? 'LLM_API_KEY 為無效或範例佔位字' : 'GEMINI_API_KEY 為無效或範例佔位字',
+      title:
+        llm.provider === 'anthropic'
+          ? 'ANTHROPIC_API_KEY 為無效或範例佔位字'
+          : llm.provider === 'openai'
+            ? 'LLM_API_KEY 為無效或範例佔位字'
+            : 'GEMINI_API_KEY 為無效或範例佔位字',
       reason: llm.hint,
       remediation:
-        llm.provider === 'openai'
-          ? '請將 .env 中的 LLM_API_KEY（或 OPENAI_API_KEY）替換為真實金鑰，或將 LLM_API_BASE 指向本機 Ollama（http://127.0.0.1:11434/v1，免金鑰）後重啟伺服器。'
-          : '請至 Google AI Studio（建議，https://aistudio.google.com/apikey）或 Google Cloud Console 建立真實有效的 Gemini API auth key，或改設 LLM_PROVIDER=openai 使用其他家 LLM / 地端 Ollama（支援 AQ. 等新格式，2026 年 9 月起已拒絕 Standard key）。',
+        llm.provider === 'anthropic'
+          ? '請將 .env 中的 ANTHROPIC_API_KEY（或 LLM_API_KEY）替換為真實的 Claude API 金鑰後重啟伺服器。'
+          : llm.provider === 'openai'
+            ? '請將 .env 中的 LLM_API_KEY（或 OPENAI_API_KEY）替換為真實金鑰，或將 LLM_API_BASE 指向本機 Ollama（http://127.0.0.1:11434/v1，免金鑰）後重啟伺服器。'
+            : '請至 Google AI Studio（建議，https://aistudio.google.com/apikey）或 Google Cloud Console 建立真實有效的 Gemini API auth key，或改設 LLM_PROVIDER=anthropic / openai 使用 Claude、其他家 LLM 或地端 Ollama（支援 AQ. 等新格式，2026 年 9 月起已拒絕 Standard key）。',
     });
   }
 

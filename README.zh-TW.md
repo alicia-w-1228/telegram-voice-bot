@@ -131,22 +131,23 @@ docker compose --profile telegram up -d
 
 ### 各功能 × API 金鑰需求對照（不綁定 Google！）
 
-> **不需要只用 Google／AI Studio 金鑰！** 只有「**即時通話 Live**（使用 Google 專有 Gemini Live API 協定）」與「Web 錄音 Gemini STT」才需要 `GEMINI_API_KEY`；其餘 Web Bot 對話、Edge-TTS／Piper 語音與 Telegram Bot 皆可使用 OpenAI、Groq、OpenRouter、DeepSeek 或**免金鑰地端 Ollama / vLLM**。  
+> **不需要只用 Google／AI Studio 金鑰！** 只有「**即時通話 Live**（使用 Google 專有 Gemini Live API 協定）」與「Web 錄音 Gemini STT」才需要 `GEMINI_API_KEY`；其餘 Web Bot 對話、Edge-TTS／Piper 語音與 Telegram Bot 皆可使用**原生 Anthropic Claude**、OpenAI、Groq、OpenRouter、DeepSeek 或**免金鑰地端 Ollama / vLLM**。  
 > **無任何內建／作者金鑰**：本專案絕不含作者 API Key，所有模型呼叫皆在後端執行（瀏覽器前端看不到金鑰），全程使用您自己的供應商設定（本機 `.env` `chmod 600` 或雲端平台 **Secrets**）。
 
 | 功能／模式 | 需要 Google `GEMINI_API_KEY` 嗎？ | 支援的 LLM／語音供應商 |
 |---|---|---|
-| **Web Bot 文字對話 + 免費 Edge-TTS／地端 Piper 語音回覆** | **不需要** | 任一 **OpenAI 相容 API**（OpenAI / Groq / OpenRouter / DeepSeek，設 `LLM_API_BASE` + `LLM_API_KEY` + `LLM_MODEL`）、**免金鑰地端 Ollama / vLLM**（`LLM_API_BASE=http://127.0.0.1:11434/v1`），或 Google Gemini |
-| **Telegram Bot（語音訊息＋文字對話）** | **不需要** | 獨立於 `telegram-voice-bot/.env` 設定：任一 OpenAI 相容 SSE 端點（`ZEN_API_BASE`，含地端 Ollama）＋ Whisper / Edge-TTS / Piper |
-| **即時通話 Live 分頁（全雙工 WebSocket）** | **需要（選用功能）** | 串接 Google 專有 **Gemini Live API（`gemini-live-1`）**；未設定 `GEMINI_API_KEY` 僅會停用此分頁，**不會**阻擋系統啟動或 OpenAI／Ollama 文字對話 |
+| **Web Bot 文字對話 + 免費 Edge-TTS／地端 Piper 語音回覆** | **不需要** | **原生 Anthropic Claude**（`LLM_PROVIDER=anthropic`、`ANTHROPIC_API_KEY`、`claude-haiku-5-5` / `claude-sonnet-5-6`，零新增套件）、任一 **OpenAI 相容 API**（OpenAI / Groq / OpenRouter / DeepSeek）、**免金鑰地端 Ollama / vLLM**（`LLM_API_BASE=http://127.0.0.1:11434/v1`），或 Google Gemini |
+| **Telegram Bot（語音訊息＋文字對話）** | **不需要** | 獨立於 `telegram-voice-bot/.env` 設定：**原生 Anthropic Claude Messages API**（`ZEN_PROVIDER=anthropic` + `ANTHROPIC_API_KEY`，完整 SSE 串流）或任一 OpenAI 相容 SSE 端點（`ZEN_API_BASE`，含地端 Ollama）＋ Whisper / Edge-TTS / Piper |
+| **即時通話 Live 分頁（全雙工 WebSocket）** | **需要（選用功能）** | 串接 Google 專有 **Gemini Live API（`gemini-live-1`）**；未設定 `GEMINI_API_KEY` 僅會停用此分頁，**不會**阻擋系統啟動或 Claude／OpenAI／Ollama 文字對話 |
 | **Web 麥克風錄音轉文字（`/api/bot/voice*`）** | **需要（選用功能）** | 目前採用 Gemini 音訊轉錄；若未設定 Google 金鑰，仍可使用 Web 文字對話＋Edge-TTS，或改用 Telegram Bot（採 Whisper STT） |
 
 #### 環境變數快速對照表
 
 | 環境變數 | 用途 | 取得與設定方式 |
 |---|---|---|
-| **`LLM_PROVIDER`** / **`LLM_API_BASE`** / **`LLM_API_KEY`** / **`LLM_MODEL`** | **可抽換 Web LLM**（OpenAI、Groq、OpenRouter、DeepSeek 或免金鑰地端 Ollama / vLLM） | 設定 `LLM_PROVIDER=openai`、`LLM_API_BASE=https://api.openai.com/v1`（地端 Ollama 設 `http://127.0.0.1:11434/v1` 免金鑰）、`LLM_MODEL` 與 `LLM_API_KEY`。內建 SSRF 防護（遠端限 `https://`，`http://` 僅限本機 loopback）。 |
-| **`GEMINI_API_KEY`** *（改用 OpenAI／Ollama 時為選填）* | **僅於使用即時通話 Live**（`gemini-live-1`）、Web Gemini STT/TTS，或選擇 Gemini 當 Web LLM 時需要 | 至 [Google AI Studio](https://aistudio.google.com/apikey) 或 **Google Cloud Console** 建立 Gemini API **auth key** → 填入 `.env` 或雲端 **Secrets**（支援 `AQ.` 新格式；2026 年 9 月起已拒絕 Standard key）。 |
+| **`LLM_PROVIDER`** / **`ANTHROPIC_API_KEY`** / **`ANTHROPIC_MODEL`** | **原生 Claude Messages API**（`claude-haiku-5-5`、`claude-sonnet-5-6` 等） | 設定 `LLM_PROVIDER=anthropic`、`ANTHROPIC_API_KEY` 與 `ANTHROPIC_MODEL`（選填：`ANTHROPIC_PROMPT_CACHE=true`、`ANTHROPIC_WORKSPACE_ID`、`LLM_TIMEOUT_MS=20000`）。零新增 npm 套件，內建 SSRF 防護（預設 `https://api.anthropic.com/v1`）。 |
+| **`LLM_PROVIDER`** / **`LLM_API_BASE`** / **`LLM_API_KEY`** / **`LLM_MODEL`** | **可抽換 OpenAI 相容 Web LLM**（OpenAI、Groq、OpenRouter、DeepSeek 或免金鑰地端 Ollama / vLLM） | 設定 `LLM_PROVIDER=openai`、`LLM_API_BASE=https://api.openai.com/v1`（地端 Ollama 設 `http://127.0.0.1:11434/v1` 免金鑰）、`LLM_MODEL` 與 `LLM_API_KEY`。內建 SSRF 防護（遠端限 `https://`，`http://` 僅限本機 loopback）。 |
+| **`GEMINI_API_KEY`** *（改用 Claude／OpenAI／Ollama 時為選填）* | **僅於使用即時通話 Live**（`gemini-live-1`）、Web Gemini STT/TTS，或選擇 Gemini 當 Web LLM 時需要 | 至 [Google AI Studio](https://aistudio.google.com/apikey) 或 **Google Cloud Console** 建立 Gemini API **auth key** → 填入 `.env` 或雲端 **Secrets**（支援 `AQ.` 新格式；2026 年 9 月起已拒絕 Standard key）。 |
 | **`WEB_API_TOKEN`** | 保護非本機／反向代理（含雲端預覽）的 `/api/*` 與 `/metrics` 存取權限 | **您自行產生的 32+ 字元隨機管理密碼**（`openssl rand -hex 32`）— **不是 Telegram 或 LLM 金鑰**。非本機未設定回 **HTTP 403**；已設定未帶／帶錯 Bearer 回 **HTTP 401**（僅暫存於分頁 `sessionStorage`）。 |
 | **`ALLOWED_USER_IDS`** | Fail-Closed 使用者白名單（逗號分隔正整數） | 填入純數字 Telegram User ID（私訊 `@userinfobot` 或檢視 Bot API `getUpdates` 的 `message.from.id` 查詢），**只用網頁版可填自訂正整數**（禁止留空或 `123456`）。**敏感資料提醒**：Telegram User ID 屬敏感個資，請勿 commit、貼到 Issue 或截圖。 |
 | **`CSP_FRAME_ANCESTORS`** *（選用）* | 允許受信任的 iframe 預覽網域嵌入 | 預設最嚴格 `'none'` 並附加 `X-Frame-Options: DENY`；僅於需要 iframe 預覽時設定（例如 `'self' https://aistudio.google.com`）。 |
