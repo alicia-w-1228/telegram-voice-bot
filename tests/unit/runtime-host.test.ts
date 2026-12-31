@@ -44,6 +44,18 @@ describe('Shared runtimeHost detection (Issues #117, #132, #133)', () => {
       true
     );
     assert.equal(
+      isAiStudioPreviewRuntime({ APP_URL: 'https://ais-dev-abc123.asia-east1.run.app' }),
+      true
+    );
+    assert.equal(
+      isAiStudioPreviewRuntime({ APP_URL: 'https://ais-pre-xyz789.us-central1.run.app' }),
+      true
+    );
+    assert.equal(
+      isAiStudioPreviewRuntime({ APP_URL: 'https://ais-dev-abc123.evil.example.run.app' }),
+      false
+    );
+    assert.equal(
       isAiStudioPreviewRuntime({ APP_URL: 'https://aistudio.google.com/apps' }),
       true
     );

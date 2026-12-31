@@ -150,14 +150,67 @@ function redactValue(value: unknown, depth = 0): unknown {
   return value;
 }
 
+export type LogLevel = 'INFO' | 'WARN' | 'ERROR';
+
+export interface StructuredLogEntry {
+  timestamp: string;
+  level: LogLevel;
+  service: string;
+  trace_id: string;
+  span_id: string;
+  req_id: string;
+  message: string;
+  [key: string]: unknown;
+}
+
+const MAX_RECENT_LOGS = 200;
+const recentLogsBuffer: StructuredLogEntry[] = [];
+
+export function getRecentLogs(options?: {
+  limit?: number;
+  level?: LogLevel | 'ALL';
+  q?: string;
+}): StructuredLogEntry[] {
+  const rawLimit = options?.limit ?? 100;
+  const limit = Math.max(1, Math.min(MAX_RECENT_LOGS, Number.isFinite(rawLimit) ? Math.floor(rawLimit) : 100));
+  const levelFilter = options?.level && options.level !== 'ALL' ? options.level : null;
+  const query = (options?.q ?? '').trim().toLowerCase();
+
+  const result: StructuredLogEntry[] = [];
+  // Iterate newest-first
+  for (let i = recentLogsBuffer.length - 1; i >= 0; i -= 1) {
+    const item = recentLogsBuffer[i];
+    if (levelFilter && item.level !== levelFilter) continue;
+    if (query) {
+      const hay = [
+        item.message,
+        item.req_id,
+        item.trace_id,
+        typeof item.path === 'string' ? item.path : '',
+        typeof item.status === 'number' || typeof item.status === 'string' ? String(item.status) : '',
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (!hay.includes(query)) continue;
+    }
+    result.push(item);
+    if (result.length >= limit) break;
+  }
+  return result;
+}
+
+export function clearRecentLogs(): void {
+  recentLogsBuffer.length = 0;
+}
+
 export function logJson(
-  level: 'INFO' | 'WARN' | 'ERROR',
+  level: LogLevel,
   message: string,
   extra?: Record<string, unknown>
 ): void {
   const ctx = getTraceContext();
   const safeExtra = extra ? (redactValue(extra) as Record<string, unknown>) : {};
-  const entry: Record<string, unknown> = {
+  const entry: StructuredLogEntry = {
     ...safeExtra,
     timestamp: new Date().toISOString(),
     level,
@@ -167,6 +220,10 @@ export function logJson(
     req_id: ctx.reqId ?? '-',
     message: redactString(message),
   };
+  recentLogsBuffer.push(entry);
+  if (recentLogsBuffer.length > MAX_RECENT_LOGS) {
+    recentLogsBuffer.splice(0, recentLogsBuffer.length - MAX_RECENT_LOGS);
+  }
   const line = JSON.stringify(entry);
   if (level === 'ERROR') {
     console.error(line);

@@ -12,14 +12,17 @@ import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
+  clearRecentLogs,
   estimateHistogramQuantileMs,
   formatTraceparent,
+  getRecentLogs,
   getRecentSpans,
   getTraceContext,
   logJson,
   parseTraceparent,
   serverMetrics,
   withSpan,
+  type LogLevel,
 } from './observability.js';
 import {
   MAX_TRANSCRIPT_CHARS,
@@ -57,6 +60,15 @@ import {
   parseVoiceBase64Buffer,
   toStrictAudioBuffer,
 } from './server/voiceInputGuard.ts';
+import {
+  buildInteractionInput,
+  extractSourcesFromInteraction,
+  type WebSearchSource,
+} from './server/webSearchGrounding.ts';
+import {
+  TelegramBotBridge,
+  isUsableTelegramToken,
+} from './server/telegramBridge.ts';
 import {
   buildCspHeader,
   resolveGeminiMaxOutputTokens,
@@ -580,13 +592,21 @@ function formatGeminiError(err: unknown): string {
 
 async function generateBotReply(
   userText: string,
-  history: Array<{ role: string; content: string }>
-): Promise<{ reply: string; llmMs: number; modelUsed: string }> {
+  history: Array<{ role: string; content: string }>,
+  options: { webSearch?: boolean } = {}
+): Promise<{ reply: string; llmMs: number; modelUsed: string; webSources: WebSearchSource[] }> {
   const t0 = Date.now();
   const llm = inspectWebLlmConfig();
   const preparedHistory = prepareHistoryForModel(history);
   const wrappedUser = wrapUntrustedUserMessage(screenUserText(userText));
   const chatMaxOutputTokens = resolveGeminiMaxOutputTokens();
+  const webSearch = Boolean(options.webSearch);
+
+  if (webSearch && llm.provider !== 'gemini') {
+    throw new Error(
+      '「聯網搜尋」目前僅支援 Gemini 後端（Google Search Grounding）。請先關閉聯網搜尋，或改用 GEMINI_API_KEY。'
+    );
+  }
 
   if (llm.provider === 'anthropic') {
     if (llm.state !== 'ready' || !llm.apiBase || !llm.model) {
@@ -617,6 +637,7 @@ async function generateBotReply(
       reply,
       llmMs: Date.now() - t0,
       modelUsed,
+      webSources: [],
     };
   }
 
@@ -643,10 +664,56 @@ async function generateBotReply(
       reply,
       llmMs: Date.now() - t0,
       modelUsed,
+      webSources: [],
     };
   }
 
   const ai = getGeminiClient();
+
+  if (webSearch) {
+    const searchModel = (process.env.GEMINI_SEARCH_MODEL || '').trim() || 'gemini-helium';
+    const interactionInput = buildInteractionInput(preparedHistory, wrappedUser);
+    const searchAttempts = [
+      { model: searchModel, timeoutMs: 20_000, delayMs: 0 },
+      { model: searchModel, timeoutMs: 20_000, delayMs: 300 },
+    ];
+    let searchErr: unknown;
+    for (const attempt of searchAttempts) {
+      if (attempt.delayMs > 0) {
+        await new Promise((r) => setTimeout(r, attempt.delayMs));
+      }
+      try {
+        const interaction = await withTimeout(
+          ai.interactions.create({
+            model: attempt.model,
+            input: interactionInput,
+            system_instruction: BOT_SYSTEM_INSTRUCTION,
+            tools: [{ type: 'google_search' }],
+            store: false,
+          }),
+          attempt.timeoutMs,
+          attempt.model
+        );
+        const reply = sanitizeBotOutput(interaction.output_text ?? '');
+        if (!reply) {
+          throw new Error('Model returned an empty reply.');
+        }
+        const webSources = extractSourcesFromInteraction(interaction);
+        return {
+          reply,
+          llmMs: Date.now() - t0,
+          modelUsed: attempt.model,
+          webSources,
+        };
+      } catch (err) {
+        searchErr = err;
+        if (!isTransientGeminiError(err)) {
+          break;
+        }
+      }
+    }
+    throw new Error(formatGeminiError(searchErr));
+  }
 
   const contents = [
     // Drops non-user/assistant roles and injection-screens user turns (see promptGuard.ts).
@@ -709,6 +776,7 @@ async function generateBotReply(
         reply,
         llmMs: Date.now() - t0,
         modelUsed: attempt.model,
+        webSources: [],
       };
     } catch (err) {
       lastErr = err;
@@ -1200,6 +1268,7 @@ async function executeConversationPipeline(params: {
   chatId: number | string;
   text: string;
   isVoice: boolean;
+  webSearch?: boolean;
   reqId?: string;
   preLogs?: string[];
   sttMs?: number;
@@ -1269,9 +1338,11 @@ async function executeConversationPipeline(params: {
           };
         }
 
-        const [{ reply, llmMs }, edgeTtsReady] = await Promise.all([
-          withSpan('worker.llm', { is_voice: params.isVoice }, () =>
-            generateBotReply(sanitizedText, prep.history ?? [])
+        const [{ reply, llmMs, webSources }, edgeTtsReady] = await Promise.all([
+          withSpan('worker.llm', { is_voice: params.isVoice, web_search: Boolean(params.webSearch) }, () =>
+            generateBotReply(sanitizedText, prep.history ?? [], {
+              webSearch: Boolean(params.webSearch),
+            })
           ),
           params.isVoice ? isPythonEdgeTtsAvailable() : Promise.resolve(false),
         ]);
@@ -1417,8 +1488,17 @@ async function executeConversationPipeline(params: {
           duration_ms: Date.now() - reqStartedMs,
         });
 
+        const finalLogs = Array.isArray(finalized.logs) ? (finalized.logs as string[]) : [];
+        if (params.webSearch) {
+          finalLogs.push(
+            `[INFO] [req=${String(prep.reqId ?? params.reqId ?? '-')}] Google Search Grounding returned ${webSources.length} source(s)`
+          );
+        }
+
         return {
           ...finalized,
+          logs: finalLogs,
+          webSources,
           traceId: ctx.traceId,
           spanId: ctx.spanId,
         };
@@ -1758,6 +1838,7 @@ async function createServer() {
       '/api/observability',
       '/api/compliance',
       '/api/download',
+      '/api/telegram',
     ],
     protectedApiLimiter,
     requireNetworkAuth
@@ -2192,6 +2273,35 @@ async function createServer() {
         res.status(500).json({ error: 'Failed to collect observability snapshot.' });
       }
     }
+  });
+
+  app.get('/api/observability/logs', (req, res) => {
+    const rawLimit = Number.parseInt(String(req.query.limit ?? '100'), 10);
+    const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(200, rawLimit)) : 100;
+    const rawLevel = String(req.query.level ?? 'ALL').trim().toUpperCase();
+    const level: LogLevel | 'ALL' =
+      rawLevel === 'INFO' || rawLevel === 'WARN' || rawLevel === 'ERROR' ? rawLevel : 'ALL';
+    const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 120) : '';
+    const logs = getRecentLogs({ limit, level, q });
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json({
+      count: logs.length,
+      logs,
+    });
+  });
+
+  app.delete('/api/observability/logs', (req, res) => {
+    if (!verifyOptionalAdminToken(req, res)) return;
+    const rate = checkRateLimit(getClientIp(req));
+    if (!rate.allowed) {
+      res.status(429).json({
+        error: `請求過於頻繁，請於 ${rate.retryAfterSec} 秒後再試。`,
+      });
+      return;
+    }
+    clearRecentLogs();
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json({ ok: true, count: 0 });
   });
 
   app.post('/api/observability/probe', async (_req, res) => {
@@ -3533,12 +3643,129 @@ async function createServer() {
     res.json({ ok: true, ...report });
   });
 
+  const telegramBridge = new TelegramBotBridge({
+    token: process.env.TELEGRAM_BOT_TOKEN ?? '',
+    allowedUserIdsRaw: process.env.ALLOWED_USER_IDS ?? '',
+    generateReply: (userText, history) => generateBotReply(userText, history),
+    transcribeVoice: async (audioBuf, mimeType) => {
+      const normalized = await normalizeAudioBufferToWav(audioBuf, mimeType);
+      if (normalized.isSilent) {
+        return { transcript: '', isSilent: true };
+      }
+      const { transcript } = await transcribeVoiceAudio(
+        normalized.audioBase64,
+        normalized.audioMimeType,
+        normalized.durationSec
+      );
+      return { transcript, isSilent: !transcript.trim() };
+    },
+    synthesizeVoice: async (replyText) => {
+      const tts = await synthesizeSpeechWithGemini(replyText);
+      const rawBuf = Buffer.from(tts.audioBase64, 'base64');
+      if (rawBuf.byteLength === 0) return null;
+      const mimeLower = tts.audioMimeType.toLowerCase();
+      // Convert Gemini TTS output to compact OGG/Opus for native Telegram voice bubble playback
+      const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-tts-'));
+      try {
+        const isRawPcm = mimeLower.includes('l16') || mimeLower.includes('pcm');
+        const rateMatch = /rate=(\d{4,6})/i.exec(tts.audioMimeType);
+        const inFile = isRawPcm ? 'input.pcm' : inputFileNameFromMime(tts.audioMimeType);
+        const inPath = path.join(workDir, inFile);
+        const outOggPath = path.join(workDir, 'reply.ogg');
+        // eslint-disable-next-line security/detect-non-literal-fs-filename -- mkdtemp dir + fixed allowlisted filename
+        fs.writeFileSync(inPath, rawBuf, { mode: 0o600 });
+
+        const ffmpegArgs = [
+          '-y',
+          '-hide_banner',
+          '-threads',
+          '1',
+          ...(isRawPcm
+            ? ['-f', 's16le', '-ar', rateMatch ? rateMatch[1] : '24000', '-ac', '1']
+            : []),
+          '-i',
+          inPath,
+          '-c:a',
+          'libopus',
+          '-b:a',
+          '32k',
+          '-ac',
+          '1',
+          outOggPath,
+        ];
+        const conv = await runFfmpeg(ffmpegArgs, 20_000);
+        if (conv.code === 0 && fs.existsSync(outOggPath)) {
+          // eslint-disable-next-line security/detect-non-literal-fs-filename -- fixed output filename inside mkdtemp dir
+          const oggBuf = fs.readFileSync(outOggPath);
+          if (oggBuf.byteLength > 0) {
+            return {
+              buffer: oggBuf,
+              mimeType: 'audio/ogg',
+              filename: 'reply.ogg',
+              asVoice: true,
+            };
+          }
+        }
+        // Fallback to raw audio upload if OGG/Opus conversion is unavailable
+        logJson('WARN', 'Telegram TTS OGG/Opus conversion failed; falling back to sendAudio', {
+          ffmpeg_code: conv.code ?? -1,
+          error: (conv.stderr || '').trim().slice(-200) || 'non-zero exit',
+        });
+        return {
+          buffer: rawBuf,
+          mimeType: isRawPcm ? 'audio/wav' : tts.audioMimeType,
+          filename: mimeLower.includes('mpeg') || mimeLower.includes('mp3') ? 'reply.mp3' : 'reply.wav',
+          asVoice: false,
+        };
+      } finally {
+        fs.rmSync(workDir, { recursive: true, force: true });
+      }
+    },
+    sanitizeInput: sanitizeUserInput,
+    screenText: screenUserText,
+    detectInjection: detectPromptInjection,
+    sanitizeOutput: sanitizeBotOutput,
+    log: (level, message, fields) => logJson(level, message, fields),
+  });
+
+  app.get('/api/telegram/status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json({ ok: true, ...telegramBridge.getStatus() });
+  });
+
   app.get('/api/bot/runtime-status', async (req, res) => {
     if (!verifyOptionalAdminToken(req, res)) return;
     try {
       const status = await readTelegramBotRuntimeStatus(process.env);
+      const bridgeStatus = telegramBridge.getStatus();
       res.setHeader('Cache-Control', 'no-store');
-      res.json({ ok: true, ...status });
+      if (!status.telegramBotConnected && bridgeStatus.enabled) {
+        res.json({
+          ok: true,
+          ...status,
+          telegramBotConnected: bridgeStatus.connected,
+          lastSeenAt: bridgeStatus.lastSeenAt ?? status.lastSeenAt,
+          ageSec: bridgeStatus.lastSeenAt
+            ? Math.max(0, Math.floor((Date.now() - Date.parse(bridgeStatus.lastSeenAt)) / 1000))
+            : status.ageSec,
+          uptimeSeconds: bridgeStatus.uptimeSeconds || status.uptimeSeconds,
+          recentErrors:
+            bridgeStatus.lastError && status.recentErrors.length === 0
+              ? [
+                  {
+                    timestamp: new Date().toISOString(),
+                    level: 'ERROR',
+                    logger: 'node-telegram-bridge',
+                    message: bridgeStatus.lastError,
+                    req_id: '-',
+                  },
+                ]
+              : status.recentErrors,
+          bridge: bridgeStatus,
+        });
+        return;
+      }
+      res.json({ ok: true, ...status, bridge: bridgeStatus });
     } catch (err) {
       res.status(500).json({
         ok: false,
@@ -3606,6 +3833,7 @@ async function createServer() {
       }
       const text = sanitizeUserInput(rawText, MAX_USER_MESSAGE_CHARS);
       const isVoice = Boolean(body.isVoice ?? true);
+      const webSearch = body.webSearch === true;
 
       const data = await executeConversationPipeline({
         botId,
@@ -3613,6 +3841,7 @@ async function createServer() {
         chatId,
         text,
         isVoice,
+        webSearch,
       });
       res.json(data);
     } catch (err) {
@@ -3629,9 +3858,10 @@ async function createServer() {
     mimeType: string;
     clientTranscript: string;
     isVoice: boolean;
+    webSearch?: boolean;
     sessionId?: string;
   }): Promise<void> {
-    const { res, userId, chatId, rawBuf, mimeType, clientTranscript, isVoice, sessionId } = params;
+    const { res, userId, chatId, rawBuf, mimeType, clientTranscript, isVoice, webSearch, sessionId } = params;
     const botId = sanitizeBotId(params.botId ?? 'default');
     const tPipeline = Date.now();
 
@@ -3724,6 +3954,7 @@ async function createServer() {
       chatId,
       text: transcript,
       isVoice,
+      webSearch: Boolean(webSearch),
       reqId: access.reqId,
       preLogs: access.preLogs ?? [],
       sttMs,
@@ -3768,6 +3999,7 @@ async function createServer() {
         const chatId = resolveChatId(authed, String(req.headers['x-voice-chat-id'] ?? '').trim(), userId);
         const mimeType = String(req.headers['x-voice-mime-type'] ?? req.headers['content-type'] ?? 'audio/webm');
         const isVoice = String(req.headers['x-voice-is-voice'] ?? 'true') !== 'false';
+        const webSearch = String(req.headers['x-voice-web-search'] ?? 'false') === 'true';
         const sessionId = String(req.headers['x-voice-session-id'] ?? '').slice(0, 64);
 
         let decodedTranscript = '';
@@ -3790,6 +4022,7 @@ async function createServer() {
           mimeType,
           clientTranscript,
           isVoice,
+          webSearch,
           sessionId,
         });
       } catch (err) {
@@ -3819,6 +4052,7 @@ async function createServer() {
         MAX_TRANSCRIPT_CHARS
       );
       const isVoice = body.isVoice !== undefined ? Boolean(body.isVoice) : true;
+      const webSearch = body.webSearch === true;
       const sessionId = extractStrictString(body.sessionId)
         ? extractStrictString(body.sessionId).slice(0, 64)
         : undefined;
@@ -3838,6 +4072,7 @@ async function createServer() {
         mimeType,
         clientTranscript,
         isVoice,
+        webSearch,
         sessionId,
       });
     } catch (err) {
@@ -3911,6 +4146,9 @@ async function createServer() {
   httpServer.requestTimeout = 120_000;
   httpServer.keepAliveTimeout = 65_000;
   liveVoiceManager.attachToServer(httpServer);
+  if (isUsableTelegramToken(process.env.TELEGRAM_BOT_TOKEN)) {
+    telegramBridge.start();
+  }
 
   let shuttingDown = false;
   const shutdown = (signal: string, exitCode = 0) => {
@@ -3918,6 +4156,7 @@ async function createServer() {
     shuttingDown = true;
     clearInterval(historyTimer);
     liveVoiceManager.closeAllSessions(signal);
+    void telegramBridge.stop();
     logJson('INFO', `Graceful shutdown initiated (${signal})`, { signal, exit_code: exitCode });
     const forceTimer = setTimeout(() => {
       logJson('WARN', 'Graceful shutdown drain timeout reached; forcing exit', { signal });
