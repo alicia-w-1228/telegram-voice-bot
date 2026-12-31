@@ -1,7 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  clearRecentLogs,
   formatTraceparent,
+  getRecentLogs,
   getRecentSpans,
   getTraceContext,
   logJson,
@@ -93,5 +95,36 @@ describe('Observability: W3C TraceContext, spans, Prometheus metrics, and recurs
     assert.ok(out.includes('# TYPE queue_depth gauge'));
     assert.ok(out.includes('# TYPE request_duration_seconds histogram'));
     assert.ok(out.includes('redis_failures_total'));
+  });
+
+  it('stores redacted entries in bounded ring buffer with level and query filtering', () => {
+    clearRecentLogs();
+    const origLog = console.log;
+    const origWarn = console.warn;
+    console.log = () => {};
+    console.warn = () => {};
+    try {
+      const apiKey = fakeSecrets.googleApiKey();
+      logJson('INFO', `chat ok ${apiKey}`, { path: '/api/bot/chat', status: 200 });
+      logJson('WARN', 'voice silent check', { path: '/api/bot/voice-stream', status: 422 });
+    } finally {
+      console.log = origLog;
+      console.warn = origWarn;
+    }
+
+    const all = getRecentLogs({ limit: 10 });
+    assert.equal(all.length, 2);
+    assert.equal(all[0].level, 'WARN'); // newest first
+    assert.equal(all[1].message.includes(fakeSecrets.googleApiKey()), false);
+
+    const warns = getRecentLogs({ level: 'WARN' });
+    assert.equal(warns.length, 1);
+    assert.equal(warns[0].status, 422);
+
+    const matched = getRecentLogs({ q: '422' });
+    assert.equal(matched.length, 1);
+
+    clearRecentLogs();
+    assert.equal(getRecentLogs().length, 0);
   });
 });

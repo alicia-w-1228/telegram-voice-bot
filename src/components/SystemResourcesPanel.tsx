@@ -1054,8 +1054,8 @@ export function SystemResourcesPanel({ onOpenWebBot }: SystemResourcesPanelProps
 
       {/* Header & Live Polling Controls */}
       <section className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6">
-        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
-          <div className="min-w-0 max-w-3xl">
+        <div className="flex flex-col gap-4">
+          <div className="min-w-0 max-w-4xl">
             <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
               系統資源與即時告警監控
             </h1>
@@ -1126,7 +1126,7 @@ export function SystemResourcesPanel({ onOpenWebBot }: SystemResourcesPanelProps
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5">
             <div
               role="group"
               aria-label="輪詢間隔"

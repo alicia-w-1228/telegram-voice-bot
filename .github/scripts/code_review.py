@@ -1,7 +1,7 @@
 """AI Code Review script for GitHub Actions.
 Reads a PR diff, runs deterministic security checks (private-key fail-closed blocker,
 secret redaction, prompt-injection neutralization), and sends the sanitized diff to
-Gemini API (GEMINI_API_KEY / GOOGLE_API_KEY) or any OpenAI-compatible endpoint
+Gemini API (GEMINI_API_KEY) or any OpenAI-compatible endpoint
 (AI_REVIEW_API_KEY + AI_REVIEW_API_BASE) for security-first review feedback."""
 
 import os
@@ -309,7 +309,7 @@ def call_openai_compatible_api(
 def _run_review_provider(diff: str, filename: str | None) -> tuple[str, str] | None:
     """Try configured LLM providers in order: Gemini -> custom OpenAI-compatible endpoint."""
     gemini_key = (
-        os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or ""
+        os.environ.get("GEMINI_API_KEY") or ""
     ).strip()
     custom_key = (os.environ.get("AI_REVIEW_API_KEY") or "").strip()
     custom_base = (os.environ.get("AI_REVIEW_API_BASE") or "").strip()
@@ -324,7 +324,7 @@ def _run_review_provider(diff: str, filename: str | None) -> tuple[str, str] | N
                 if code in (401, 403, 429):
                     print(
                         f"::warning::Gemini AI review skipped (HTTP {code}). "
-                        "Update GEMINI_API_KEY (or GOOGLE_API_KEY) in Repository Secrets to enable live AI review.",
+                        "Update GEMINI_API_KEY in Repository Secrets to enable live AI review.",
                         file=sys.stderr,
                     )
                     return None

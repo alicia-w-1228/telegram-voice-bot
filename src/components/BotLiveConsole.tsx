@@ -6,6 +6,8 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  ExternalLink,
+  Globe,
   Loader2,
   Mic,
   Monitor,
@@ -457,6 +459,7 @@ export function BotLiveConsole() {
     activeBotId === 'default' ? activeChatId : `${activeBotId}:${activeChatId}`;
   const [messageInput, setMessageInput] = useState('');
   const [voiceReplyEnabled, setVoiceReplyEnabled] = useState(true);
+  const [webSearchEnabled, setWebSearchEnabled] = useState(false);
   const [autoPlayAudio, setAutoPlayAudio] = useState(true);
   const [sending, setSending] = useState(false);
   const [sendingStage, setSendingStage] = useState('');
@@ -466,6 +469,26 @@ export function BotLiveConsole() {
   );
   const [retentionNotice, setRetentionNotice] = useState<string | null>(null);
   const [liveLogs, setLiveLogs] = useState<string[]>([]);
+  const [backendLogs, setBackendLogs] = useState<
+    Array<{
+      timestamp: string;
+      level: 'INFO' | 'WARN' | 'ERROR';
+      trace_id: string;
+      req_id: string;
+      message: string;
+      method?: string;
+      path?: string;
+      status?: number;
+      duration_ms?: number;
+      max_volume_db?: number;
+      input_bytes?: number;
+      error?: string;
+      is_voice?: boolean;
+    }>
+  >([]);
+  const [backendLogsError, setBackendLogsError] = useState<string | null>(null);
+  const [logLevelFilter, setLogLevelFilter] = useState<'ALL' | 'WARN' | 'ERROR'>('ALL');
+  const [loadingBackendLogs, setLoadingBackendLogs] = useState(false);
 
   // Web Audio & MediaRecorder diagnostic state (Buffer Overflow vs Stream Timeout)
   const [activeDiagSession, setActiveDiagSession] = useState<VoiceDiagnosticSession | null>(null);
@@ -496,9 +519,72 @@ export function BotLiveConsole() {
     void syncDiagHistoryFromServer();
   }, [syncDiagHistoryFromServer]);
 
+  const fetchBackendLogs = useCallback(
+    async (levelOverride?: 'ALL' | 'WARN' | 'ERROR') => {
+      const level = levelOverride ?? logLevelFilter;
+      setLoadingBackendLogs(true);
+      try {
+        const params = new URLSearchParams({ limit: '100' });
+        if (level !== 'ALL') params.set('level', level);
+        const res = await apiFetch(`/api/observability/logs?${params.toString()}`, {
+          cache: 'no-store',
+        });
+        if (!res.ok) {
+          setBackendLogsError(`讀取後端日誌失敗（HTTP ${res.status}）`);
+          return;
+        }
+        const data = (await res.json()) as {
+          logs?: Array<{
+            timestamp: string;
+            level: 'INFO' | 'WARN' | 'ERROR';
+            trace_id: string;
+            req_id: string;
+            message: string;
+            method?: string;
+            path?: string;
+            status?: number;
+            duration_ms?: number;
+            max_volume_db?: number;
+            input_bytes?: number;
+            error?: string;
+            is_voice?: boolean;
+          }>;
+        };
+        if (Array.isArray(data.logs)) {
+          setBackendLogs(data.logs);
+          setBackendLogsError(null);
+        }
+      } catch (err) {
+        setBackendLogsError(err instanceof Error ? err.message : '無法連線到後端日誌端點');
+      } finally {
+        setLoadingBackendLogs(false);
+      }
+    },
+    [logLevelFilter]
+  );
+
+  useEffect(() => {
+    void fetchBackendLogs();
+  }, [fetchBackendLogs]);
+
+  useEffect(() => {
+    if (rightTab === 'logs' && logsSubTab === 'server') {
+      void fetchBackendLogs();
+    }
+  }, [rightTab, logsSubTab, fetchBackendLogs]);
+
   // Microphone devices + live recording & audio level state
   const [micDevices, setMicDevices] = useState<MicDevice[]>([]);
   const [selectedMicId, setSelectedMicId] = useState<string>('');
+  const [rawMicMode, setRawMicMode] = useState(false);
+  const [enableBrowserCaptions, setEnableBrowserCaptions] = useState(false);
+  const [activeMicInfo, setActiveMicInfo] = useState<{
+    label: string;
+    muted: boolean;
+    readyState: string;
+    enabled: boolean;
+  } | null>(null);
+  const [recordedBytesUi, setRecordedBytesUi] = useState(0);
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [micLevel, setMicLevel] = useState(0);
@@ -821,6 +907,8 @@ export function BotLiveConsole() {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     }
+    setActiveMicInfo(null);
+    setRecordedBytesUi(0);
   }, [stopOptionalSpeechRecognition, teardownWebAudioMeter]);
 
   useEffect(() => {
@@ -937,14 +1025,24 @@ export function BotLiveConsole() {
       setMessageInput('');
     }
     setSending(true);
-    setSendingStage(voiceReplyEnabled && !text.startsWith('/') ? 'AI 思考與語音合成中...' : '處理中...');
+    setSendingStage(
+      text.startsWith('/')
+        ? '處理中...'
+        : webSearchEnabled
+          ? voiceReplyEnabled
+            ? '聯網搜尋、AI 思考與語音合成中...'
+            : '聯網搜尋與 AI 思考中...'
+          : voiceReplyEnabled
+            ? 'AI 思考與語音合成中...'
+            : '處理中...'
+    );
     setStatusError(null);
     setFailedRecordingUrl(null);
     setFailedVoicePayload(null);
 
     const controller = new AbortController();
     activeRequestAbortRef.current = controller;
-    const timeoutId = window.setTimeout(() => controller.abort(), 35000);
+    const timeoutId = window.setTimeout(() => controller.abort(), webSearchEnabled ? 45000 : 35000);
 
     try {
       const res = await botGuardFetch('/api/bot/chat', {
@@ -961,6 +1059,7 @@ export function BotLiveConsole() {
           chatId: resolvedUserId || undefined,
           text,
           isVoice: voiceReplyEnabled,
+          webSearch: webSearchEnabled,
           _hp: honeypotValue,
         }),
       });
@@ -981,6 +1080,7 @@ export function BotLiveConsole() {
         reply?: string;
         reqId?: string;
         sentences?: string[];
+        webSources?: Array<{ url: string; title: string }>;
         audioBase64?: string | null;
         audioMimeType?: string | null;
         audioBytes?: number;
@@ -1037,6 +1137,7 @@ export function BotLiveConsole() {
           reason: data.reason,
           reqId: data.reqId || '-',
           sentences: data.sentences,
+          webSources: Array.isArray(data.webSources) ? data.webSources : undefined,
           audioUrl,
           audioBytes: data.audioBytes,
           llmMs: data.llmMs,
@@ -1067,6 +1168,7 @@ export function BotLiveConsole() {
       }
       setSending(false);
       setSendingStage('');
+      void fetchBackendLogs();
     }
   };
 
@@ -1104,6 +1206,7 @@ export function BotLiveConsole() {
         'X-Voice-Chat-Id': resolvedUserId ? String(resolvedUserId) : '',
         'X-Voice-Mime-Type': mimeType,
         'X-Voice-Is-Voice': String(voiceReplyEnabled),
+        'X-Voice-Web-Search': String(webSearchEnabled),
         ...buildBotGuardHeaders(),
       };
       if (activeLogger) {
@@ -1143,6 +1246,7 @@ export function BotLiveConsole() {
         reply?: string;
         reqId?: string;
         sentences?: string[];
+        webSources?: Array<{ url: string; title: string }>;
         audioBase64?: string | null;
         audioMimeType?: string | null;
         audioBytes?: number;
@@ -1233,6 +1337,7 @@ export function BotLiveConsole() {
         reason: data.reason,
         reqId: data.reqId || '-',
         sentences: data.sentences,
+        webSources: Array.isArray(data.webSources) ? data.webSources : undefined,
         audioUrl,
         audioBytes: data.audioBytes,
         sttMs: data.sttMs,
@@ -1302,6 +1407,7 @@ export function BotLiveConsole() {
       }
       setSending(false);
       setSendingStage('');
+      void fetchBackendLogs();
     }
   };
 
@@ -1338,25 +1444,56 @@ export function BotLiveConsole() {
 
     try {
       const audioConstraints: MediaTrackConstraints = {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
+        echoCancellation: !rawMicMode,
+        noiseSuppression: !rawMicMode,
+        autoGainControl: !rawMicMode,
       };
       if (selectedMicId) {
         audioConstraints.deviceId = { exact: selectedMicId };
       }
 
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+      } catch (constraintErr) {
+        const errName =
+          constraintErr instanceof Error ? constraintErr.name : '';
+        if (errName === 'OverconstrainedError' || errName === 'ConstraintNotSatisfiedError') {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: selectedMicId ? { deviceId: { ideal: selectedMicId } } : true,
+          });
+        } else {
+          throw constraintErr;
+        }
+      }
       streamRef.current = stream;
+      setPeakMicLevel(0);
+      setRecordedBytesUi(0);
 
       // Monitor MediaStreamTrack lifecycle (detects OS/Bluetooth/browser 60s track termination)
       const primaryTrack = stream.getAudioTracks()[0] ?? null;
       activeTrackRef.current = primaryTrack;
       if (primaryTrack) {
+        const syncTrackInfo = (t: MediaStreamTrack) => {
+          setActiveMicInfo({
+            label: t.label || '預設麥克風',
+            muted: t.muted,
+            readyState: t.readyState,
+            enabled: t.enabled,
+          });
+        };
+        syncTrackInfo(primaryTrack);
         logger.recordTrackEvent('attached', primaryTrack);
-        primaryTrack.onmute = () => logger.recordTrackEvent('muted', primaryTrack);
-        primaryTrack.onunmute = () => logger.recordTrackEvent('unmuted', primaryTrack);
+        primaryTrack.onmute = () => {
+          syncTrackInfo(primaryTrack);
+          logger.recordTrackEvent('muted', primaryTrack);
+        };
+        primaryTrack.onunmute = () => {
+          syncTrackInfo(primaryTrack);
+          logger.recordTrackEvent('unmuted', primaryTrack);
+        };
         primaryTrack.onended = () => {
+          syncTrackInfo(primaryTrack);
           logger.recordTrackEvent('ended', primaryTrack);
           if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
             setStatusError(
@@ -1448,8 +1585,8 @@ export function BotLiveConsole() {
         }
       }
 
-      // Start optional browser live speech captioning (auto-stopped at 55s to avoid Chrome's 60s hard crash/limit)
-      const SpeechCtor = getSpeechRecognitionCtor();
+      // Optional browser live speech captioning (OFF by default to prevent SpeechRecognition from competing with MediaRecorder on the same mic)
+      const SpeechCtor = enableBrowserCaptions ? getSpeechRecognitionCtor() : null;
       if (SpeechCtor) {
         try {
           const rec = new SpeechCtor();
@@ -1598,6 +1735,7 @@ export function BotLiveConsole() {
         elapsedSec += 1;
         recordingDurationRef.current = elapsedSec;
         setRecordingSeconds(elapsedSec);
+        setRecordedBytesUi(recordedBytesRef.current);
 
         // Stop optional browser SpeechRecognition before Chrome's 60s session timeout/hang
         if (elapsedSec === SPEECH_REC_SAFE_CUTOFF_SEC) {
@@ -2312,6 +2450,22 @@ export function BotLiveConsole() {
                   </button>
                 </div>
 
+                {/* Web Search Grounding toggle */}
+                <button
+                  type="button"
+                  onClick={() => setWebSearchEnabled((v) => !v)}
+                  aria-pressed={webSearchEnabled}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium border rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                    webSearchEnabled
+                      ? 'text-emerald-700 border-emerald-200 bg-emerald-50'
+                      : 'text-slate-600 border-slate-200 bg-white hover:bg-slate-50'
+                  }`}
+                  title="開啟 Gemini Google Search 即時聯網搜尋（預設關閉）"
+                >
+                  <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>聯網搜尋</span>
+                </button>
+
                 {/* Auto-play toggle */}
                 {voiceReplyEnabled && (
                   <button
@@ -2355,29 +2509,53 @@ export function BotLiveConsole() {
               </div>
             </div>
 
-            {/* Microphone Input Device Selector */}
-            {micDevices.length > 0 && (
-              <div className="flex items-center gap-2 text-xs text-slate-600">
-                <Mic className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
-                <label htmlFor="mic-device-select" className="text-slate-500 whitespace-nowrap">
-                  麥克風裝置
-                </label>
-                <select
-                  id="mic-device-select"
-                  value={selectedMicId}
-                  onChange={(e) => setSelectedMicId(e.target.value)}
+            {/* Microphone Input Device Selector & Compatibility Options */}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-600">
+              {micDevices.length > 0 && (
+                <div className="flex items-center gap-2 flex-1 min-w-[200px] max-w-md">
+                  <Mic className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                  <label htmlFor="mic-device-select" className="text-slate-500 whitespace-nowrap">
+                    麥克風裝置
+                  </label>
+                  <select
+                    id="mic-device-select"
+                    value={selectedMicId}
+                    onChange={(e) => setSelectedMicId(e.target.value)}
+                    disabled={isRecording}
+                    className="flex-1 h-7 px-2 text-xs bg-slate-50 border border-slate-200 rounded-md text-slate-800 focus:outline-none focus:border-blue-600"
+                  >
+                    <option value="">系統預設麥克風</option>
+                    {micDevices.map((d) => (
+                      <option key={d.deviceId} value={d.deviceId}>
+                        {d.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <label className="inline-flex items-center gap-1.5 text-slate-600 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={rawMicMode}
+                  onChange={(e) => setRawMicMode(e.target.checked)}
                   disabled={isRecording}
-                  className="flex-1 max-w-sm h-7 px-2 text-xs bg-slate-50 border border-slate-200 rounded-md text-slate-800 focus:outline-none focus:border-blue-600"
-                >
-                  <option value="">系統預設麥克風</option>
-                  {micDevices.map((d) => (
-                    <option key={d.deviceId} value={d.deviceId}>
-                      {d.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
+                  className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                />
+                <span>原始收音（關閉瀏覽器降噪／回音消除）</span>
+              </label>
+
+              <label className="inline-flex items-center gap-1.5 text-slate-600 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={enableBrowserCaptions}
+                  onChange={(e) => setEnableBrowserCaptions(e.target.checked)}
+                  disabled={isRecording}
+                  className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                />
+                <span>同步開啟瀏覽器即時字幕</span>
+              </label>
+            </div>
           </div>
 
           {/* Conversation Viewport */}
@@ -2464,6 +2642,31 @@ export function BotLiveConsole() {
                         </div>
                       )}
                       <p className="whitespace-pre-wrap leading-relaxed">{turn.reply}</p>
+
+                      {Array.isArray(turn.webSources) && turn.webSources.length > 0 && (
+                        <div className="pt-2 border-t border-slate-100 space-y-1">
+                          <p className="text-[11px] font-medium text-slate-500 flex items-center gap-1">
+                            <Globe className="w-3 h-3" aria-hidden="true" />
+                            <span>參考來源</span>
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {turn.webSources
+                              .filter((s) => /^https?:\/\//i.test(s.url))
+                              .map((s) => (
+                                <a
+                                  key={s.url}
+                                  href={s.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 max-w-[260px] px-2 py-0.5 text-[11px] text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded transition-colors"
+                                >
+                                  <span className="truncate">{s.title || s.url}</span>
+                                  <ExternalLink className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                                </a>
+                              ))}
+                          </div>
+                        </div>
+                      )}
 
                       {turn.ttsNote && (
                         <div className="px-3 py-2 bg-amber-50 border border-amber-200 rounded-md text-xs text-amber-800">
@@ -2607,6 +2810,25 @@ export function BotLiveConsole() {
                   </div>
                 </div>
 
+                {activeMicInfo && (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-red-800/80">
+                    <span>裝置：{activeMicInfo.label}</span>
+                    <span>
+                      狀態：{activeMicInfo.readyState}
+                      {activeMicInfo.muted ? '（已靜音）' : ''}
+                    </span>
+                    <span>峰值：{peakMicLevel}%</span>
+                    <span>已錄：{(recordedBytesUi / 1024).toFixed(1)} KB</span>
+                    <span>模式：{rawMicMode ? '原始' : '降噪'}</span>
+                  </div>
+                )}
+
+                {activeMicInfo?.muted && (
+                  <p className="text-xs font-medium text-amber-900 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5">
+                    偵測到瀏覽器或系統將此麥克風音軌標記為靜音（muted），請檢查麥克風硬體靜音鍵、系統隱私權限，或改選其他麥克風裝置。
+                  </p>
+                )}
+
                 {liveTranscript && (
                   <p className="text-xs text-slate-800 bg-white/80 border border-red-100 rounded px-2.5 py-1.5">
                     即時字幕：{liveTranscript}
@@ -2740,7 +2962,7 @@ export function BotLiveConsole() {
                 }`}
               >
                 <Terminal className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Logs ({liveLogs.length})</span>
+                <span>Logs ({backendLogs.length + liveLogs.length})</span>
               </button>
               <button
                 type="button"
@@ -3476,7 +3698,7 @@ export function BotLiveConsole() {
                           : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      後端日誌 ({liveLogs.length})
+                      後端日誌 ({backendLogs.length})
                     </button>
                     <button
                       type="button"
@@ -3491,14 +3713,48 @@ export function BotLiveConsole() {
                     </button>
                   </div>
 
-                  {logsSubTab === 'server' && liveLogs.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setLiveLogs([])}
-                      className="text-xs text-blue-700 hover:underline cursor-pointer"
-                    >
-                      清除
-                    </button>
+                  {logsSubTab === 'server' && (
+                    <div className="flex items-center gap-1.5 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => void fetchBackendLogs()}
+                        disabled={loadingBackendLogs}
+                        className="inline-flex items-center gap-1 px-2 py-1 text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded transition-colors cursor-pointer disabled:opacity-50"
+                        title="重新整理後端日誌"
+                      >
+                        <RefreshCw
+                          className={`w-3 h-3 ${loadingBackendLogs ? 'animate-spin' : ''}`}
+                          aria-hidden="true"
+                        />
+                        <span>更新</span>
+                      </button>
+                      {(backendLogs.length > 0 || liveLogs.length > 0) && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setLiveLogs([]);
+                            try {
+                              const res = await apiFetch('/api/observability/logs', {
+                                method: 'DELETE',
+                              });
+                              if (res.ok) {
+                                setBackendLogs([]);
+                                setBackendLogsError(null);
+                              } else {
+                                setBackendLogsError(`清除日誌失敗（HTTP ${res.status}）`);
+                              }
+                            } catch (err) {
+                              setBackendLogsError(
+                                err instanceof Error ? err.message : '清除日誌失敗'
+                              );
+                            }
+                          }}
+                          className="text-blue-700 hover:underline cursor-pointer"
+                        >
+                          清除
+                        </button>
+                      )}
+                    </div>
                   )}
 
                   {logsSubTab === 'audio' && inspectedDiag && (
@@ -3539,18 +3795,105 @@ export function BotLiveConsole() {
 
                 {logsSubTab === 'server' ? (
                   <>
-                    <div className="text-xs text-slate-500">
-                      Formatted by TokenRedactingFormatter + RequestIdFilter
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="text-slate-500">
+                        後端去敏結構化日誌（含成功與 422 / 500 失敗紀錄，重整保留）
+                      </span>
+                      <div className="inline-flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded text-[11px]">
+                        {(['ALL', 'WARN', 'ERROR'] as const).map((lvl) => (
+                          <button
+                            key={lvl}
+                            type="button"
+                            onClick={() => setLogLevelFilter(lvl)}
+                            className={`px-2 py-0.5 rounded font-medium cursor-pointer transition-colors ${
+                              logLevelFilter === lvl
+                                ? 'bg-white text-slate-900 shadow-xs'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            {lvl === 'ALL' ? '全部' : lvl}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                    {liveLogs.length === 0 ? (
-                      <div className="py-12 text-center text-xs text-slate-500">
-                        在左側發送文字或語音訊息，即可即時檢視 <code className="font-mono">[req=...]</code>{' '}
-                        請求追蹤日誌與 Token 自動遮罩（<code className="font-mono">***1234..._XYZ***</code>）。
+                    {backendLogsError && (
+                      <div className="p-2.5 bg-red-50 border border-red-200 rounded-md text-xs text-red-700">
+                        {backendLogsError}
+                      </div>
+                    )}
+                    {backendLogs.length === 0 && liveLogs.length === 0 ? (
+                      <div className="py-10 text-center text-xs text-slate-500">
+                        尚無符合條件的後端日誌。發送訊息或進行語音測試後，會自動顯示脫敏後的{' '}
+                        <code className="font-mono">trace_id / status / duration_ms</code>。
                       </div>
                     ) : (
-                      <pre className="p-3 bg-slate-950 text-slate-100 rounded-lg text-[11px] font-mono leading-relaxed overflow-x-auto max-h-[420px] whitespace-pre-wrap break-all">
-                        {liveLogs.join('\n')}
-                      </pre>
+                      <div className="space-y-1.5 max-h-[420px] overflow-y-auto pr-0.5">
+                        {backendLogs.map((entry, idx) => {
+                          const badgeClass =
+                            entry.level === 'ERROR'
+                              ? 'bg-red-100 text-red-800'
+                              : entry.level === 'WARN'
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-slate-100 text-slate-700';
+                          const statusTag =
+                            typeof entry.status === 'number'
+                              ? `HTTP ${entry.status}`
+                              : null;
+                          const timeStr = entry.timestamp
+                            ? new Date(entry.timestamp).toLocaleTimeString('zh-TW', {
+                                hour12: false,
+                              })
+                            : '';
+                          return (
+                            <div
+                              key={`${entry.timestamp}-${entry.trace_id}-${idx}`}
+                              className="p-2.5 bg-slate-950 text-slate-100 rounded-md text-[11px] font-mono leading-relaxed space-y-1"
+                            >
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${badgeClass}`}>
+                                  {entry.level}
+                                </span>
+                                <span className="text-slate-400">{timeStr}</span>
+                                {entry.method && entry.path && (
+                                  <span className="text-sky-300">
+                                    {entry.method} {entry.path}
+                                  </span>
+                                )}
+                                {statusTag && (
+                                  <span
+                                    className={
+                                      (entry.status ?? 0) >= 400
+                                        ? 'text-red-400 font-semibold'
+                                        : 'text-emerald-400'
+                                    }
+                                  >
+                                    {statusTag}
+                                  </span>
+                                )}
+                                {typeof entry.duration_ms === 'number' && (
+                                  <span className="text-slate-400">{entry.duration_ms}ms</span>
+                                )}
+                              </div>
+                              <div className="text-slate-200 break-all">{entry.message}</div>
+                              {entry.error && (
+                                <div className="text-amber-300 break-all">error={entry.error}</div>
+                              )}
+                              {(entry.req_id && entry.req_id !== '-') || entry.trace_id || entry.is_voice ? (
+                                <div className="text-[10px] text-slate-500">
+                                  {entry.is_voice ? 'voice ' : ''}
+                                  {entry.req_id && entry.req_id !== '-' ? `req=${entry.req_id} ` : ''}
+                                  {entry.trace_id && entry.trace_id !== '-' ? `trace=${entry.trace_id.slice(0, 12)}` : ''}
+                                </div>
+                              ) : null}
+                            </div>
+                          );
+                        })}
+                        {liveLogs.length > 0 && logLevelFilter === 'ALL' && (
+                          <pre className="p-2.5 bg-slate-900 text-slate-300 rounded-md text-[11px] font-mono leading-relaxed overflow-x-auto whitespace-pre-wrap break-all">
+                            {liveLogs.join('\n')}
+                          </pre>
+                        )}
+                      </div>
                     )}
                   </>
                 ) : !inspectedDiag ? (

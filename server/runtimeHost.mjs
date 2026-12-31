@@ -7,7 +7,7 @@
  * and `tsx server.ts` / `tsc` consume the exact same source of truth.
  */
 
-const AI_STUDIO_RUN_APP_HOST_RE = /^ais-(?:dev|pre)-[a-z0-9-]+\.run\.app$/i;
+const AI_STUDIO_RUN_APP_HOST_RE = /^ais-(?:dev|pre)-[a-z0-9-]+(?:\.[a-z0-9-]+)?\.run\.app$/i;
 
 function parseAppUrlHostname(appUrl) {
   if (!appUrl) return '';

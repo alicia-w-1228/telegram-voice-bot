@@ -29,6 +29,7 @@ export interface PersistedChatTurn {
   reason?: string;
   reqId: string;
   sentences?: string[];
+  webSources?: Array<{ url: string; title: string }>;
   audioUrl?: string | null;
   audioBytes?: number;
   sttMs?: number;
